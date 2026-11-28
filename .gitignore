@@ -1,0 +1,12 @@
+node_modules/
+dist
+.vite/
+*.tsbuildinfo
+
+# Vitest
+coverage/
+.vitest-cache/
+
+# Misc
+*.zip
+*.tar.gz
