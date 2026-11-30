@@ -1,0 +1,106 @@
+import type { TreeLine, TreeSettings, LeafTextureDef, TexKey, ProjectFile } from '@/types/tree';
+import type { useTreeStore } from '@/stores/tree';
+import type { useSettingsStore } from '@/stores/settings';
+import type { useLeafTextureStore } from '@/stores/textures';
+
+type TreeStore = ReturnType<typeof useTreeStore>;
+type SettingsStore = ReturnType<typeof useSettingsStore>;
+type LeafStore = ReturnType<typeof useLeafTextureStore>;
+
+interface Snapshot {
+  L: TreeLine[];
+  nid: number;
+  sel: number;
+  selPt: number;
+  S: TreeSettings;
+  lsel: number;
+  LT: Array<{ u: number; ax: number; ay: number; rot: number; sc: number }>;
+  tx: Record<TexKey, string>;
+}
+
+/**
+ * Whole-document snapshots for undo/redo and project files: tree + settings +
+ * leaf set + wood textures. One class so every consumer snapshots identically.
+ */
+export class DocumentService {
+  constructor(
+    private tree: TreeStore,
+    private settings: SettingsStore,
+    private leaf: LeafStore,
+    private texUuid: () => Record<TexKey, string>,
+    private restoreTex: (k: TexKey, uuid: string) => void,
+  ) {}
+
+  snap(): string {
+    const o: Snapshot = {
+      L: this.tree.lines,
+      nid: this.tree.nextId,
+      sel: this.tree.selected,
+      selPt: this.tree.selectedPt,
+      S: { ...this.settings.$state } as TreeSettings,
+      lsel: this.leaf.selected,
+      LT: this.leaf.list.map((t) => ({ u: t.uid, ax: t.ax, ay: t.ay, rot: t.rot, sc: t.sc })),
+      tx: this.texUuid(),
+    };
+    return JSON.stringify(o);
+  }
+
+  load(s: string): void {
+    const o = JSON.parse(s) as Snapshot;
+    this.tree.lines = o.L;
+    this.tree.nextId = o.nid;
+    this.tree.selected = o.sel;
+    this.tree.selectedPt = o.selPt;
+    Object.assign(this.settings.$state, o.S);
+    const all: Record<number, LeafTextureDef> = {};
+    this.leaf.list.forEach((t) => (all[t.uid] = t));
+    const restored = o.LT.map((q) => {
+      const t = all[q.u];
+      t.ax = q.ax;
+      t.ay = q.ay;
+      t.rot = q.rot;
+      t.sc = q.sc;
+      return t;
+    });
+    this.leaf.list = restored;
+    this.leaf.selected = Math.max(0, Math.min(o.lsel, restored.length - 1));
+    const cur = this.texUuid();
+    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) {
+      if (cur[k] !== o.tx[k]) this.restoreTex(k, o.tx[k]);
+    }
+    if (this.tree.selected && !this.tree.byId(this.tree.selected)) {
+      this.tree.selected = 0;
+      this.tree.selectedPt = -1;
+    }
+    this.tree.dirty = true;
+  }
+
+  toProjectFile(texSrc: Record<TexKey, string | undefined>): ProjectFile {
+    return {
+      app: 'enode-tree',
+      v: 7,
+      S: { ...(this.settings.$state as TreeSettings) },
+      L: this.tree.lines,
+      nid: this.tree.nextId,
+      tex: texSrc as ProjectFile['tex'],
+      LT: this.leaf.list.map((t) => ({
+        name: t.name,
+        url: (t.img as HTMLImageElement).src || '',
+        ax: t.ax,
+        ay: t.ay,
+        rot: t.rot,
+        sc: t.sc,
+      })),
+    };
+  }
+
+  loadProjectFile(o: ProjectFile): void {
+    Object.assign(this.settings.$state, o.S);
+    this.tree.lines = o.L;
+    this.tree.nextId = o.nid;
+    this.tree.selected = 0;
+    this.tree.selectedPt = -1;
+    this.leaf.selected = 0;
+    this.tree.dirty = true;
+  }
+}
