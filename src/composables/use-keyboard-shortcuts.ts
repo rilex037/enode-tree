@@ -23,6 +23,7 @@ export const useKeyboardShortcuts = (doc: ReturnType<typeof useAppDocument>, ges
     const ctl = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if ((tg === 'INPUT' || tg === 'SELECT') && !ctl) return;
+    if (tg === 'TEXTAREA' && !(ctl && (k === 's' || k === 'o' || k === 'e'))) return;   /* the node text keeps its own keys */
     if (e.code === 'Space') { editor.spaceDown = true; return; }
     if (k === 'escape' && actions.menusOpen()) { actions.closeMenus(); return; }
     if (actions.dialogOpen()) {

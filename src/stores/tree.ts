@@ -114,6 +114,15 @@ export const useTreeStore = defineStore('treeStore', {
         if (Math.abs(f - 1) > 1e-6) l.pts.forEach((a) => { a.r = Math.max(0.003, a.r * f); });
       }
     },
+    /** replace the whole graph (node text); keeps the selection when it still exists */
+    applyLines(lines: TreeLine[], nextId: number): void {
+      this.lines = lines;
+      this.nextId = nextId;
+      const l = this.selected ? this.byId(this.selected) : undefined;
+      if (!l) { this.selected = 0; this.selectedPt = -1; }
+      else if (this.selectedPt >= l.pts.length) this.selectedPt = -1;
+      this.dirty = true;
+    },
     clear(): void {
       this.lines = [];
       this.nextId = 1;

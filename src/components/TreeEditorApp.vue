@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, computed } from 'vue';
+import NodeGraphPane from '@/components/NodeGraphPane.vue';
+import { onMounted, ref, computed, watch, nextTick } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useTreeStore } from '@/stores/tree';
 import { useSettingsStore } from '@/stores/settings';
@@ -31,8 +32,10 @@ const leafStore = useLeafTextureStore();
 const textureStore = useTextureStore();
 const editor = useEditorStore();
 
-const c2 = ref<HTMLCanvasElement | null>(null);
-const c3 = ref<HTMLCanvasElement | null>(null);
+/* the unified node pane owns the front / side / leaf canvases */
+const pane = ref<InstanceType<typeof NodeGraphPane> | null>(null);
+const frontCanvas = (): HTMLCanvasElement => pane.value!.c2 as unknown as HTMLCanvasElement;
+const sideCanvas = (): HTMLCanvasElement => pane.value!.c3 as unknown as HTMLCanvasElement;
 const glEl = ref<HTMLElement | null>(null);
 const fileProj = ref<HTMLInputElement | null>(null);
 const fileTex = ref<HTMLInputElement | null>(null);
@@ -91,7 +94,9 @@ const menus = computed<MenuDef[]>(() => ([
     { label: 'Leaf editor', action: () => setMode(editor.mode === 'leaf' ? 'tree' : 'leaf'), key: '', enabled: 1, checked: () => editor.mode === 'leaf' },
     0,
     { label: 'Reset 3D camera', action: () => scene?.resetCamera() },
-    { label: 'Side view', action: () => { editor.sideVisible = !editor.sideVisible; views.front.E.init = 0; views.side.E.init = 0; }, key: '', enabled: 1, checked: () => editor.sideVisible },
+    { label: 'Node text', action: () => { editor.graphMode = editor.graphMode === 'text' ? 'graph' : 'text'; }, key: '', enabled: 1, checked: () => editor.graphMode === 'text' },
+    { label: 'Side view', action: () => { editor.sideVisible = !editor.sideVisible; }, key: '', enabled: 1, checked: () => editor.sideVisible },
+    { label: 'Stack front above side', action: () => editor.setSplit(editor.split === 'col' ? 'row' : 'col'), key: '', enabled: 1, checked: () => editor.split === 'col' },
     { label: 'Reset front view', action: () => { views.front.E.init = 0; } },
     { label: 'Reset side view', action: () => { views.side.E.init = 0; } },
   ]],
@@ -166,11 +171,20 @@ const runExport = async (o: ExportOptions): Promise<void> => {
 
 let loopHandle = 0;
 
+/* any change of the pane layout (split, text view, side on/off, leaf editor) refits the views to their new size */
+watch(() => [editor.split, editor.graphMode, editor.sideVisible, editor.mode], async () => {
+  await nextTick();
+  if (!views) return;
+  views.front.E.init = 0;
+  views.side.E.init = 0;
+  editor.leaf.init = 0;
+});
+
 onMounted(() => {
   /* services are constructed here: template refs (canvases, #gl) exist only after mount */
   views = new CanvasViewService(
-    c2.value!,
-    c3.value!,
+    frontCanvas(),
+    sideCanvas(),
     editor.leaf,
     () => tree.lines,
     () => ({ ...(settings.$state as import('@/types/tree').TreeSettings) }),
@@ -274,18 +288,13 @@ onMounted(() => {
     (e.target as HTMLInputElement).value = '';
   });
 
-  /* test / debug hook: ?debug exposes the internals on window.__enode */
-  if (location.search.includes('debug')) {
-    (window as unknown as Record<string, unknown>).__enode = { tree, settings, leafStore, textureStore, editor, doc, views, geo, scene, exporter, bake, undo: useUndoStore() };
-  }
-
   /* render loop: rebuild on dirty, then draw both views + 3D */
   const loop = (): void => {
     if (tree.dirty) {
       relinkAndRegen();
     }
     if (editor.mode === 'leaf') {
-      views.drawLeaf(c2.value!, views.front.g, document.getElementById('anc'));
+      views.drawLeaf(frontCanvas(), views.front.g, document.getElementById('anc'));
     } else {
       views.drawView(views.front, tree.selected, tree.selectedPt, gestures.dragRef(), editor.mode);
       views.drawView(views.side, tree.selected, tree.selectedPt, gestures.dragRef(), editor.mode);
@@ -361,20 +370,12 @@ const relinkAndRegen = (): void => {
 };
 </script>
 <template>
-  <div id="app" :class="{ noside: !editor.sideVisible }">
+  <div id="app">
     <div id="menu">
-      <span id="brand">Enode Tree <b>v7.3</b></span>
       <app-menu-bar :defs="menus" @item="(fn) => fn()" />
       <span class="sp" style="flex:1"></span>
     </div>
-    <div id="ed">
-      <span class="tag" id="edtag">{{ editor.mode === 'leaf' ? 'LEAF' : 'FRONT' }}</span>
-      <canvas id="c2" ref="c2"></canvas>
-    </div>
-    <div id="sd">
-      <span class="tag">SIDE · right = toward camera</span>
-      <canvas id="c3" ref="c3"></canvas>
-    </div>
+    <node-graph-pane ref="pane" :doc="doc" @back="setMode('tree')" />
     <div id="vw">
       <span class="tag">3D</span>
       <div id="gl" ref="glEl"></div>

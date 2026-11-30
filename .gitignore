@@ -10,3 +10,4 @@ coverage/
 # Misc
 *.zip
 *.tar.gz
+zip.sh
