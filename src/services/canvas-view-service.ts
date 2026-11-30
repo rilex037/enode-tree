@@ -23,11 +23,11 @@ export interface EditorView {
 export class CanvasViewService {
   front!: EditorView;
   side!: EditorView;
-  leafView = { s: 1, ox: 0, oy: 0, init: 0 } as ViewTransform;
-
   constructor(
     cv2: HTMLCanvasElement,
     cv3: HTMLCanvasElement,
+    /** the leaf editor's pan/zoom: ONE object shared with the gestures (editor store), so what you click is what is drawn */
+    private leafView: ViewTransform,
     private lines: () => TreeLine[],
     private settings: () => TreeSettings,
     private leafTextures: () => LeafTextureDef[],

@@ -144,6 +144,7 @@ const setTex = (k: TexKey, t: import('three').Texture): void => {
   tree.dirty = true;
 };
 
+doc.hooks.applyTex = setTex;
 const resetTex = (): void => {
   doc.push('Reset textures');
   for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) setTex(k, doc.textureService.defaultTex[k]);
@@ -170,6 +171,7 @@ onMounted(() => {
   views = new CanvasViewService(
     c2.value!,
     c3.value!,
+    editor.leaf,
     () => tree.lines,
     () => ({ ...(settings.$state as import('@/types/tree').TreeSettings) }),
     () => leafStore.list,
@@ -229,7 +231,7 @@ onMounted(() => {
     (e.target as HTMLInputElement).value = '';
     if (!f) return;
     try {
-      await doc.openProj(f, mkLeafMat, (img) => doc.textureService.mkTex(img, true), setTex, () => { editor.leaf.init = 0; });
+      await doc.openProj(f, mkLeafMat, (img) => doc.textureService.mkTex(img, true), (k, img) => doc.textureService.mkTK(k, img), setTex, () => { editor.leaf.init = 0; });
     } catch (err) {
       alert('Could not open project: ' + ((err as Error)?.message || err));
     }
@@ -272,6 +274,11 @@ onMounted(() => {
     (e.target as HTMLInputElement).value = '';
   });
 
+  /* test / debug hook: ?debug exposes the internals on window.__enode */
+  if (location.search.includes('debug')) {
+    (window as unknown as Record<string, unknown>).__enode = { tree, settings, leafStore, textureStore, editor, doc, views, geo, scene, exporter, bake, undo: useUndoStore() };
+  }
+
   /* render loop: rebuild on dirty, then draw both views + 3D */
   const loop = (): void => {
     if (tree.dirty) {
@@ -295,40 +302,6 @@ onMounted(() => {
 const undoS = useUndoStore();
 const canUndoS = computed(() => undoS.canUndo);
 const canRedoS = computed(() => undoS.canRedo);
-
-const relink = (): void => {
-  /* projects from before the side view have no depth: give them the old gentle wobble once */
-  tree.lines.forEach((l, i) => {
-    if (l.pts.some((p) => p.z == null)) {
-      let d = 0;
-      let pp = l.pts[0];
-      l.pts.forEach((p) => {
-        d += Math.hypot(p.x - pp.x, p.y - pp.y);
-        pp = p;
-        p.z = l.parent ? Math.sin(d * 3 + i) * 0.06 * d : Math.sin(p.y * 1.3) * 0.1;
-      });
-    }
-  });
-  tree.lines.forEach((l) => {
-    if (!l.parent) return;
-    const p = tree.byId(l.parent);
-    if (!p) { l.parent = 0; return; }
-    const m = p.pts.length;
-    if (m < 2) return;
-    l.pt = Math.max(0, Math.min(l.pt, m - 1));
-    const c = CanvasCurve(p);
-    const q = c.getPoint(l.pt / (m - 1));
-    const R = GeometryService.lerpR(p.pts.map((a) => a.r), l.pt);
-    const p0 = l.pts[0];
-    const dx = q.x - p0.x, dy = q.y - p0.y, dz = q.z - p0.z;
-    if (dx || dy || dz) l.pts.forEach((a) => { a.x += dx; a.y += dy; a.z += dz; });
-    const f = Math.max(0.004, l.k * R) / p0.r;
-    if (Math.abs(f - 1) > 1e-6) l.pts.forEach((a) => { a.r = Math.max(0.003, a.r * f); });
-  });
-};
-
-const CanvasCurve = (p: { pts: Array<{ x: number; y: number; z?: number }> }): import('three').CatmullRomCurve3 =>
-  new THREE.CatmullRomCurve3(p.pts.map((a) => new THREE.Vector3(a.x, a.y, a.z || 0)), false, 'centripetal');
 
 const mkLeafMat = (t: import('three').Texture): import('three').ShaderMaterial => {
   const mat = scene!.woodMat.clone() as import('three').ShaderMaterial;
@@ -368,29 +341,8 @@ const onRadiusSel = (r: number): void => {
   const l = tree.current;
   if (l && tree.selectedPt >= 0) {
     doc.touch('rr' + tree.selected + ':' + tree.selectedPt, 'Dot radius');
-    const g = gestures;
-    void g;
-    setRadiusOf(l, tree.selectedPt, r);
+    tree.setR(l, tree.selectedPt, r);
     tree.dirty = true;
-  }
-};
-const setRadiusOf = (l: import('@/types/tree').TreeLine, i: number, r: number): void => {
-  const p = tree.byId(l.parent);
-  const clampN = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-  const rr = clampN(r, 0.004, 0.45);
-  if (i === 0 && p) {
-    const R = GeometryService.lerpR(p.pts.map((q) => q.r), l.pt);
-    let k = Math.max(0.08, rr / R);
-    if (k > 0.85) {
-      k = 0.85;
-      const need = rr / 0.85;
-      [Math.floor(l.pt), Math.ceil(l.pt)].forEach((j) => {
-        if (p.pts[j]) p.pts[j].r = Math.max(p.pts[j].r, need);
-      });
-    }
-    l.k = k;
-  } else {
-    l.pts[i].r = rr;
   }
 };
 const onDeleteLine = (): void => {
@@ -401,7 +353,7 @@ const onDeleteLine = (): void => {
 };
 
 const relinkAndRegen = (): void => {
-  relink();
+  tree.relink();
   const built = geo.build();
   const tris = scene!.regen(built, geo.islands, leafMats.value, geo.lastTrim);
   polys.value = 'Polys ' + tris.toLocaleString() + (geo.lastTrim ? '  ·  leaves trimmed to the limit' : '');
@@ -426,9 +378,9 @@ const relinkAndRegen = (): void => {
     <div id="vw">
       <span class="tag">3D</span>
       <div id="gl" ref="glEl"></div>
+      <settings-panel :tris="polys" :touch="doc.touch" @shape="onShapeSel" @radius="onRadiusSel" @delete-line="onDeleteLine" @open-leaf-editor="setMode('leaf')" />
+      <leaf-texture-panel :touch="onLeafSliderTouch" @add-png="() => fileLeaf?.click()" @remove="onRemoveLeafTexture" @select="onSelectLeafTexture" @back="setMode('tree')" />
     </div>
-    <settings-panel :tris="polys" :touch="doc.touch" @shape="onShapeSel" @radius="onRadiusSel" @delete-line="onDeleteLine" @open-leaf-editor="setMode('leaf')" />
-    <leaf-texture-panel :touch="onLeafSliderTouch" @add-png="() => fileLeaf?.click()" @remove="onRemoveLeafTexture" @select="onSelectLeafTexture" @back="setMode('tree')" />
     <status-bar :hint="hint" :polys="polys" />
   </div>
   <export-dialog :open="exportOpen" :info="exportInfo" :busy="exportBusy" @close="exportOpen = false" @export="runExport" />

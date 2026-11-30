@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markRaw } from 'vue';
 import type { TexKey } from '@/types/tree';
 
 type CanvasLike = HTMLCanvasElement | HTMLImageElement;
@@ -179,7 +180,7 @@ export class TextureService {
     if (leaf) t.encoding = THREE.sRGBEncoding;
     t.needsUpdate = true;
     this.registry[t.uuid] = t;
-    return t;
+    return markRaw(t);   /* never wrap THREE objects in Vue proxies: identity + speed */
   }
 
   mkTK(k: TexKey, src: CanvasLike): THREE.Texture {

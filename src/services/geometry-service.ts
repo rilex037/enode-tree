@@ -2,11 +2,7 @@ import * as THREE from 'three';
 import type { TreeLine, TreeSettings, LeafTextureDef, LineShape } from '@/types/tree';
 
 const V3 = THREE.Vector3;
-const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const sm = (a: number, b: number, x: number) => {
-  x = clamp((x - a) / ((b - a) || 1e-9));
-  return x * x * (3 - 2 * x);
-};
+import { clamp, sm, lerpR as lerpRu, smoothR as smoothRu } from '@/utils/math';
 
 /** Raw buffer soup: one flat mesh per material bucket. */
 export interface GeoBucket {
@@ -69,8 +65,8 @@ const rng = (seed: number) => {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 };
 
-/** bark->branch mask value from raw radius */
-const mkR = (r: number) => clamp(((0.06 as number) + 0.04 - r) / 0.08);
+/** bark->branch mask value from a radius, driven by the "Bark→branch radius" slider */
+const mkRFor = (blend: number) => (r: number) => clamp((blend + 0.04 - r) / 0.08);
 
 export class GeometryService {
   islands: UvIsland[] = [];
@@ -107,6 +103,7 @@ export class GeometryService {
   /** one tube. jt = collars of children on this copy, base = joint of this tube on its parent, out = leaf spawn list. */
   private tube(g: GeoBucket, gd: GeoBucket, c: THREE.CatmullRomCurve3, rs: number[], off: number, o: { R: () => number; cut: boolean; jt: Joint[] | undefined; base: (Joint & { pi: Pick<BuiltTube, 'rows' | 'off'> | null }) | null; out: LeafSpawn[] }): { off: number; rows: Row[] } {
     const S = this.settings();
+    const mkR = mkRFor(S.blend);
     const R = o.R;
     const len = c.getLength(), mr = Math.max(...rs);
     const rad = mr > 0.1 ? 8 : mr > 0.05 ? 6 : 5;
@@ -151,7 +148,7 @@ export class GeometryService {
         w2 = 1 - t;
       } else {
         r = r0 * (1 + Math.exp(-s * 5));
-        b = mkR(r0);
+        b = mkR(r);
       }
       if (i) sv += Math.hypot(s - rows[i - 1].s, r - rp);
       rp = r;
@@ -187,21 +184,35 @@ export class GeometryService {
       }
     }
     const ring = (q: Row, ii: number, svA: number): void => {
-      const rr = q.r, ca0 = off, sa0 = 0;
+      const { p, s: sq, r, b, w2, N, B: Bn, T } = q;
       for (let j = 0; j <= rad; j++) {
         const a = (j / rad) * 6.2832, ca = Math.cos(a), sa = Math.sin(a);
-        const nx = q.N.x * ca + q.B.x * sa, ny = q.N.y * ca + q.B.y * sa, nz = q.N.z * ca + q.B.z * sa;
-        const r = rr + (jn ? bump(q.s, a) : 0);
-        const X = q.p.x + nx * r, Y = q.p.y + ny * r, Z = q.p.z + nz * r;
+        const rx = N.x * ca + Bn.x * sa, ry = N.y * ca + Bn.y * sa, rz = N.z * ca + Bn.z * sa;
+        let rr = r, nx = rx, ny = ry, nz = rz;
+        if (jn) {
+          rr += bump(sq, a);
+          if (rr > r) {
+            /* tilt the normal with the slope of the collar bump */
+            const e = 0.004;
+            const ds = (bump(sq + e, a) - bump(sq - e, a)) / (2 * e);
+            const da = (bump(sq, a + e) - bump(sq, a - e)) / (2 * e) / Math.max(rr, 0.01);
+            const px = -N.x * sa + Bn.x * ca, py = -N.y * sa + Bn.y * ca, pz = -N.z * sa + Bn.z * ca;
+            nx -= T.x * ds + px * da; ny -= T.y * ds + py * da; nz -= T.z * ds + pz * da;
+            const k = 1 / Math.hypot(nx, ny, nz);
+            nx *= k; ny *= k; nz *= k;
+          }
+        }
+        const X = p.x + rx * rr, Y = p.y + ry * rr, Z = p.z + rz * rr;
         g.p.push(X, Y, Z); g.n.push(nx, ny, nz);
-        g.lp.push(r * ca + off, s + off * 3, r * sa);
+        /* texture frame: textured radius r (no collar bump), this ROW's arc length sq (flow direction) */
+        g.lp.push(r * ca + off, sq + off * 3, r * sa);
         g.ln.push(ca, 0, sa);
-        g.b.push(q.b, 0, q.w2);
-        if (PI && q.w2 > 0.001) {
+        g.b.push(b, 0, w2);
+        if (PI && w2 > 0.001) {
           const m = this.parentMap(PI, j0, X, Y, Z, nx, ny, nz);
           g.lp2.push(m[0], m[1], m[2]); g.ln2.push(m[3], m[4], m[5]);
         } else {
-          g.lp2.push(r * ca + off, s + off * 3, r * sa); g.ln2.push(ca, 0, sa);
+          g.lp2.push(r * ca + off, sq + off * 3, r * sa); g.ln2.push(ca, 0, sa);
         }
         g.c.push(1, 1, 1);
         g.uv.push((j / rad) * Math.max(1, Math.round(6.283 * r * ts)), q.sv * ts);
@@ -348,14 +359,14 @@ export class GeometryService {
     for (const side of [1, -1]) {
       const ii = this.islands.length;
       this.islands.push({ type: 'rib', w: 2 * w0, h: len, w0, off });
-      for (const [p, D, w, nr] of rows) {
+      for (const [p, D, w, nr, sr] of rows) {
         for (const e of [-1, 1]) {
           g.p.push(p.x + D.x * w * e, p.y + D.y * w * e, p.z + D.z * w * e);
           g.n.push(nr.x * side, nr.y * side, nr.z * side);
-          g.lp.push(e * w + off, s + off * 3, 0); g.ln.push(0, 0, 1);
+          g.lp.push(e * w + off, sr + off * 3, 0); g.ln.push(0, 0, 1);
           g.b.push(1, 0, 0); g.c.push(1, 1, 1);
-          g.uv.push((e + 1) * w * ts, s * ts);
-          g.lv.push(e * w + w0, s); g.li.push(ii);
+          g.uv.push((e + 1) * w * ts, sr * ts);
+          g.lv.push(e * w + w0, sr); g.li.push(ii);
         }
       }
     }
@@ -395,6 +406,7 @@ export class GeometryService {
     });
 
     /* a joint = where a child leaves its parent: arc position, azimuth, size, parent radius + bark mask */
+    const mkR = mkRFor(S.blend);
     const joint = (pid: number, u: number, dir: THREE.Vector3, size: number, ps: number, pk: number): Joint | null => {
       const F = cv[pid];
       if (!F) return null;
@@ -456,7 +468,7 @@ export class GeometryService {
       /* copies of a deeper branch are rigid copies of their parent's copy; only root branches get front/back copies */
       let list: Instance[];
       if (!pl) list = [{ m: null, s: 1, q: null, u: u0, dir: d0.clone(), pk: 0, w: null, j: null }];
-      else if (pl.parent && ins[pl.id]) list = ins[pl.id].map((o) => ({ ...o, u: u0, dir: d0.clone(), j: null }));
+      else if (pl.parent && ins[pl.id]) list = ins[pl.id].map((o, k) => ({ ...o, u: u0, dir: d0.clone(), pk: k, j: null }));
       else list = [{ m: null, s: 1, q: null, u: u0, dir: d0.clone(), pk: 0, w: null, j: null }, ...ghosts(l, pl).map((o) => ({ ...o, pk: 0 }))];
       list.forEach((o) => {
         const ps = pl && pl.parent && ins[pl.id] ? ins[pl.id][o.pk].s : 1;
@@ -567,18 +579,11 @@ export class GeometryService {
   }
 
   static lerpR(rs: number[], f: number): number {
-    const k = Math.min(rs.length - 2, Math.max(0, Math.floor(f)));
-    const t = f - k;
-    return rs[k] * (1 - t) + rs[k + 1] * t;
+    return lerpRu(rs, f);
   }
 
   /** smooth radius profile through the dots (Catmull-Rom): fruit are shaped by their dots */
   static smoothR(rs: number[], f: number): number {
-    const m = rs.length;
-    const k = Math.min(m - 2, Math.max(0, Math.floor(f)));
-    const t = clamp(f - k, 0, 1);
-    const p0 = rs[Math.max(0, k - 1)], p1 = rs[k], p2 = rs[k + 1], p3 = rs[Math.min(m - 1, k + 2)];
-    return Math.max(0.002, 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t));
+    return smoothRu(rs, f);
   }
 }
-

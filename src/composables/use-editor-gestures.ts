@@ -19,33 +19,6 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
 
   let drag: DragState = null;
 
-  const setR = (l: TreeLine, i: number, r: number): void => {
-    r = clamp(r, 0.004, 0.45);
-    if (i === 0 && l.parent) {
-      const p = tree.byId(l.parent);
-      if (p) {
-        const R = CanvasLerpR(p.pts.map((q) => q.r), l.pt);
-        let k = Math.max(0.08, r / R);
-        if (k > 0.85) {
-          k = 0.85;
-          const need = r / 0.85;
-          [Math.floor(l.pt), Math.ceil(l.pt)].forEach((j) => {
-            if (p.pts[j]) p.pts[j].r = Math.max(p.pts[j].r, need);
-          });
-        }
-        l.k = k;
-      }
-    } else {
-      l.pts[i].r = r;
-    }
-  };
-
-  const CanvasLerpR = (rs: number[], f: number): number => {
-    const k = Math.min(rs.length - 2, Math.max(0, Math.floor(f)));
-    const t = f - k;
-    return rs[k] * (1 - t) + rs[k + 1] * t;
-  };
-
   /** a new dot placed in view v: the axis that view cannot see keeps the previous dot's value */
   const npt = (p: { x: number; y: number; z?: number }, wh: number, wy: number, v: EditorView, r: number): { x: number; y: number; z: number; r: number } => {
     if (v.h === 'x') return { x: wh, y: wy, z: (p.z || 0) + (Math.random() - 0.5) * 0.3 * Math.hypot(wh - p.x, wy - p.y), r };
@@ -91,7 +64,6 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
   };
 
   const emptyClick = (px: number, py: number, shift: boolean, v: EditorView, mode: EditorMode): void => {
-  console.log('[emptyClick] push history check');
     const [wh, wy] = views.s2w(px, py, v);
     const l = tree.current;
     if (l && tree.selectedPt >= 0) {
@@ -215,7 +187,7 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
         tree.dirty = true;
       } else {
         const p = l.pts[tree.selectedPt];
-        setR(l, tree.selectedPt, (px - views.w2s(p[v.h] || 0, p.y, v)[0]) / v.E.s);
+        tree.setR(l, tree.selectedPt, (px - views.w2s(p[v.h] || 0, p.y, v)[0]) / v.E.s);
         tree.dirty = true;
       }
     });

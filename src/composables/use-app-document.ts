@@ -1,3 +1,4 @@
+import { markRaw } from 'vue';
 import { useTreeStore } from '@/stores/tree';
 import { useSettingsStore } from '@/stores/settings';
 import { useLeafTextureStore, useTextureStore } from '@/stores/textures';
@@ -30,9 +31,13 @@ export const useAppDocument = () => {
     c: textureStore.tex.c.uuid,
     f: textureStore.tex.f.uuid,
   });
+  /** the app component plugs in the function that also repoints the scene's uniforms */
+  const hooks: { applyTex: ((k: TexKey, t: THREE.Texture) => void) | null } = { applyTex: null };
   const restoreTex = (k: TexKey, uuid: string): void => {
     const t = textureService.registry[uuid];
-    if (t) textureStore.setTex(k, t);
+    if (!t) return;
+    if (hooks.applyTex) hooks.applyTex(k, t);
+    else textureStore.setTex(k, t);
   };
 
   const doc = new DocumentService(tree, settings, leafStore, texUuid, restoreTex);
@@ -42,11 +47,11 @@ export const useAppDocument = () => {
 
   const undoNow = (): void => {
     const e = undo.popUndo(() => doc.snap());
-    if (e) doc.load(e.s);
+    if (e) { doc.load(e.s); editor.leaf.init = 0; }
   };
   const redoNow = (): void => {
     const e = undo.popRedo(() => doc.snap());
-    if (e) doc.load(e.s);
+    if (e) { doc.load(e.s); editor.leaf.init = 0; }
   };
 
   const mkLeafTexture = (img: HTMLImageElement | HTMLCanvasElement, name: string, tex: THREE.Texture, mat: THREE.ShaderMaterial): LeafTextureDef => {
@@ -58,10 +63,11 @@ export const useAppDocument = () => {
       ay: 0.03,
       rot: 0,
       sc: 1,
-      tex,
-      mat,
+      tex: markRaw(tex),
+      mat: markRaw(mat),
       url: img instanceof HTMLCanvasElement ? (img as HTMLCanvasElement).toDataURL() : img.src,
     };
+    doc.registerLeaf(def);
     return def;
   };
 
@@ -72,6 +78,8 @@ export const useAppDocument = () => {
 
   const saveProj = (): void => {
     const texSrc: Record<TexKey, string | undefined> = { b: undefined, r: undefined, c: undefined, f: undefined };
+    /* only textures the user loaded carry their source; the procedural defaults are rebuilt on open */
+    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) texSrc[k] = (textureStore.tex[k] as unknown as { src?: string }).src;
     const o: ProjectFile = doc.toProjectFile(texSrc);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: 'application/json' }));
@@ -80,7 +88,7 @@ export const useAppDocument = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   };
 
-  const openProj = async (file: File, mkMat: (t: THREE.Texture) => THREE.ShaderMaterial, mkTexOf: (img: HTMLImageElement) => THREE.Texture, applyTex: (k: TexKey, t: THREE.Texture) => void, rebuildLeafPanel: () => void): Promise<void> => {
+  const openProj = async (file: File, mkMat: (t: THREE.Texture) => THREE.ShaderMaterial, mkLeafTexOf: (img: HTMLImageElement) => THREE.Texture, mkWoodTexOf: (k: TexKey, img: HTMLImageElement) => THREE.Texture, applyTex: (k: TexKey, t: THREE.Texture) => void, rebuildLeafPanel: () => void): Promise<void> => {
     const txt = await file.text();
     const o = JSON.parse(txt) as ProjectFile;
     if (o.app !== 'enode-tree') throw new Error('not an Enode Tree project');
@@ -101,7 +109,7 @@ export const useAppDocument = () => {
     if (lts.length) {
       leafStore.list = [];
       o.LT.forEach((q, i) => {
-        const tex = mkTexOf(lts[i]);
+        const tex = mkLeafTexOf(lts[i]);
         const def = mkLeafTexture(lts[i], q.name, tex, mkMat(tex));
         def.ax = q.ax; def.ay = q.ay; def.rot = q.rot; def.sc = q.sc;
         leafStore.list.push(def);
@@ -109,7 +117,11 @@ export const useAppDocument = () => {
       leafStore.selected = 0;
     }
     for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) {
-      if (txs[k]) applyTex(k, mkTexOf(txs[k]!));
+      if (txs[k]) {
+        const t = mkWoodTexOf(k, txs[k]!);
+        (t as unknown as { src?: string }).src = o.tex[k];
+        applyTex(k, t);
+      } else applyTex(k, textureService.defaultTex[k]);   /* not in the file: back to the procedural default */
     }
     editor.leaf.init = 0;
     rebuildLeafPanel();
@@ -127,5 +139,5 @@ export const useAppDocument = () => {
     leafStore.selected = 0;
   };
 
-  return { doc, push, touch, undoNow, redoNow, newDoc, saveProj, openProj, defaultLeafTextures, textureService, mkLeafTexture };
+  return { doc, hooks, push, touch, undoNow, redoNow, newDoc, saveProj, openProj, defaultLeafTextures, textureService, mkLeafTexture };
 };

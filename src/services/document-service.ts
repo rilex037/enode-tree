@@ -31,6 +31,13 @@ export class DocumentService {
     private restoreTex: (k: TexKey, uuid: string) => void,
   ) {}
 
+  /** every leaf texture ever created, by uid: undo of "Remove leaf texture" must be able to bring it back */
+  private allLeaf: Record<number, LeafTextureDef> = {};
+
+  registerLeaf(def: LeafTextureDef): void {
+    this.allLeaf[def.uid] = def;
+  }
+
   snap(): string {
     const o: Snapshot = {
       L: this.tree.lines,
@@ -52,10 +59,8 @@ export class DocumentService {
     this.tree.selected = o.sel;
     this.tree.selectedPt = o.selPt;
     Object.assign(this.settings.$state, o.S);
-    const all: Record<number, LeafTextureDef> = {};
-    this.leaf.list.forEach((t) => (all[t.uid] = t));
     const restored = o.LT.map((q) => {
-      const t = all[q.u];
+      const t = this.allLeaf[q.u];
       t.ax = q.ax;
       t.ay = q.ay;
       t.rot = q.rot;
@@ -85,7 +90,7 @@ export class DocumentService {
       tex: texSrc as ProjectFile['tex'],
       LT: this.leaf.list.map((t) => ({
         name: t.name,
-        url: (t.img as HTMLImageElement).src || '',
+        url: (t as LeafTextureDef & { url?: string }).url || (t.img as HTMLImageElement).src || '',
         ax: t.ax,
         ay: t.ay,
         rot: t.rot,
