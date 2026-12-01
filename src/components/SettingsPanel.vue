@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useTreeStore } from '@/stores/tree';
 import { useEditorStore } from '@/stores/editor';
-import type { LineShape } from '@/types/tree';
+import type { LineShape, TreeSettings } from '@/types/tree';
 
 const props = defineProps<{
   tris: string;
@@ -35,7 +35,7 @@ const leafSliders: SliderDef[] = [
   { key: 'dens', label: 'Density', min: 0, max: 60, step: 1 },
   { key: 'tilt', label: 'Random tilt °', min: 0, max: 90, step: 1 },
   { key: 'roll', label: 'Random roll °', min: 0, max: 180, step: 5 },
-  { key: 'leafR', label: 'Leaf wood radius', min: 0.01, max: 0.08, step: 0.001 },
+  { key: 'leafR', label: 'Branchlet wood radius', min: 0.01, max: 0.08, step: 0.001 },
 ];
 const woodSliders: SliderDef[] = [
   { key: 'tex', label: 'Texture tile (m)', min: 0.2, max: 3, step: 0.05 },
@@ -82,8 +82,32 @@ const onGhost = (e: Event): void => {
   settings.ghost = (e.target as HTMLInputElement).checked ? 1 : 0;
   tree.dirty = true;
 };
+type NumKey = 'whorlN' | 'countN' | 'countDot' | 'scFrom' | 'scTo' | 'pitchFrom' | 'pitchTo' | 'droopFrom' | 'droopTo' | 'hostDMin' | 'hostDMax' | 'hostLine';
+const setNum = (key: NumKey, label: string, e: Event): void => {
+  const v = +((e.target as HTMLInputElement).value);
+  if (Number.isNaN(v)) return;
+  props.touch('S.' + key, label);
+  settings[key] = v;
+  tree.dirty = true;
+};
+const setSel = (key: 'azMode' | 'hostMode', label: string, e: Event): void => {
+  props.touch('S.' + key, label);
+  (settings as unknown as Record<string, string>)[key] = (e.target as HTMLSelectElement).value;
+  tree.dirty = true;
+};
+const useSelectedLine = (): void => {
+  props.touch('S.hostLine', 'Host line');
+  settings.hostLine = tree.selected;
+  tree.dirty = true;
+};
+const S = settings as unknown as TreeSettings;
+const onBaseFlare = (e: Event): void => {
+  props.touch('S.baseFlare', 'Trunk base flare');
+  settings.baseFlare = (e.target as HTMLInputElement).checked;
+  tree.dirty = true;
+};
 const onTint = (which: 'c1' | 'c2', e: Event): void => {
-  props.touch(which, 'Leaf tint');
+  props.touch(which, 'Branchlet tint');
   (settings as unknown as Record<string, string>)[which] = (e.target as HTMLInputElement).value;
   tree.dirty = true;
 };
@@ -106,8 +130,8 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
       <button class="full" id="dl" @click="emits('delete-line')">Delete line</button>
     </div>
     <div class="sec">
-      <h4>Leaves</h4>
-      <button class="full" id="le2" style="margin-top:0" @click="emits('open-leaf-editor')">Open leaf editor</button>
+      <h4>Branchlets</h4>
+      <button class="full" id="le2" style="margin-top:0" @click="emits('open-leaf-editor')">Open branchlet editor</button>
       <div v-for="s in leafSliders" :key="s.key" class="sl">
         <div class="r">{{ s.label }}<b>{{ settings[s.key] }}</b></div>
         <input type="range" :min="s.min" :max="s.max" :step="s.step" :value="settings[s.key]" @input="setSlider(s.key, s.label, $event)">
@@ -115,7 +139,32 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
       <div class="row">Tint <input type="color" id="t1" :value="settings.c1" @input="onTint('c1', $event)"><input type="color" id="t2" :value="settings.c2" @input="onTint('c2', $event)"></div>
     </div>
     <div class="sec">
+      <h4>Branchlet placement</h4>
+      <div class="r">Azimuth</div>
+      <select :value="S.azMode" @change="setSel('azMode', 'Azimuth mode', $event)">
+        <option value="random">random</option><option value="golden">golden angle</option><option value="whorl">whorl</option>
+      </select>
+      <label v-if="S.azMode === 'whorl'" class="row">Per ring <input type="number" min="1" max="24" step="1" :value="S.whorlN" @input="setNum('whorlN', 'Whorl count', $event)"></label>
+      <div class="r">Count at a dot</div>
+      <label class="row">N <input type="number" min="0" max="200" step="1" :value="S.countN" @input="setNum('countN', 'Count at dot', $event)"> dot <input type="number" min="-1" step="1" :value="S.countDot" title="-1 = last (top) dot" @input="setNum('countDot', 'Count dot', $event)"></label>
+      <div class="note" style="margin-top:0">dot −1 = top. Counted on every host line below.</div>
+      <div class="r">Ramp first → last</div>
+      <label class="row">Scale × <input type="number" min="0.1" max="4" step="0.1" :value="S.scFrom" @input="setNum('scFrom', 'Ramp scale', $event)"> → <input type="number" min="0.1" max="4" step="0.1" :value="S.scTo" @input="setNum('scTo', 'Ramp scale', $event)"></label>
+      <label class="row">Pitch ° <input type="number" min="-90" max="90" step="5" :value="S.pitchFrom" @input="setNum('pitchFrom', 'Ramp pitch', $event)"> → <input type="number" min="-90" max="90" step="5" :value="S.pitchTo" @input="setNum('pitchTo', 'Ramp pitch', $event)"></label>
+      <label class="row">Droop ° (tilt) <input type="number" min="0" max="150" step="5" :value="S.droopFrom" @input="setNum('droopFrom', 'Ramp droop', $event)"> → <input type="number" min="0" max="150" step="5" :value="S.droopTo" @input="setNum('droopTo', 'Ramp droop', $event)"></label>
+      <div class="note" style="margin-top:0">Pitch turns the branchlet from sideways (0) toward the host's tip direction (90). Droop bends it toward the ground.</div>
+      <div class="r">Host</div>
+      <select :value="S.hostMode" @change="setSel('hostMode', 'Host filter', $event)">
+        <option value="all">all lines</option><option value="tips">tips only</option><option value="depth">depth range</option><option value="line">specific line</option>
+      </select>
+      <label v-if="S.hostMode === 'depth'" class="row">Depth <input type="number" min="0" max="20" step="1" :value="S.hostDMin" @input="setNum('hostDMin', 'Host depth', $event)"> – <input type="number" min="0" max="20" step="1" :value="S.hostDMax" @input="setNum('hostDMax', 'Host depth', $event)"></label>
+      <div v-if="S.hostMode === 'depth'" class="note" style="margin-top:0">trunk = 0, its branches = 1, …</div>
+      <label v-if="S.hostMode === 'line'" class="row">Line id <input type="number" min="0" step="1" :value="S.hostLine" @input="setNum('hostLine', 'Host line', $event)"></label>
+      <button v-if="S.hostMode === 'line'" class="full" :disabled="!selInfo.has" @click="useSelectedLine">Use selected line</button>
+    </div>
+    <div class="sec">
       <h4>Wood</h4>
+      <label class="row" style="margin-top:0"><input type="checkbox" :checked="S.baseFlare" @change="onBaseFlare"> Trunk base flare</label>
       <div v-for="s in woodSliders" :key="s.key" class="sl">
         <div class="r">{{ s.label }}<b>{{ settings[s.key] }}</b></div>
         <input type="range" :min="s.min" :max="s.max" :step="s.step" :value="settings[s.key]" @input="setSlider(s.key, s.label, $event)">

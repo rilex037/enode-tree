@@ -1,3 +1,4 @@
+import { defaultSettings } from '@/stores/settings';
 import type { TreeLine, TreeSettings, LeafTextureDef, TexKey, ProjectFile } from '@/types/tree';
 import type { useTreeStore } from '@/stores/tree';
 import type { useSettingsStore } from '@/stores/settings';
@@ -14,7 +15,7 @@ interface Snapshot {
   selPt: number;
   S: TreeSettings;
   lsel: number;
-  LT: Array<{ u: number; ax: number; ay: number; rot: number; sc: number }>;
+  LT: Array<{ u: number; ax: number; ay: number; rot: number; sc: number; f?: number }>;
   tx: Record<TexKey, string>;
 }
 
@@ -46,7 +47,7 @@ export class DocumentService {
       selPt: this.tree.selectedPt,
       S: { ...this.settings.$state } as TreeSettings,
       lsel: this.leaf.selected,
-      LT: this.leaf.list.map((t) => ({ u: t.uid, ax: t.ax, ay: t.ay, rot: t.rot, sc: t.sc })),
+      LT: this.leaf.list.map((t) => ({ u: t.uid, ax: t.ax, ay: t.ay, rot: t.rot, sc: t.sc, f: t.fold })),
       tx: this.texUuid(),
     };
     return JSON.stringify(o);
@@ -58,13 +59,14 @@ export class DocumentService {
     this.tree.nextId = o.nid;
     this.tree.selected = o.sel;
     this.tree.selectedPt = o.selPt;
-    Object.assign(this.settings.$state, o.S);
+    Object.assign(this.settings.$state, defaultSettings(), o.S);
     const restored = o.LT.map((q) => {
       const t = this.allLeaf[q.u];
       t.ax = q.ax;
       t.ay = q.ay;
       t.rot = q.rot;
       t.sc = q.sc;
+      t.fold = q.f || 0;
       return t;
     });
     this.leaf.list = restored;
@@ -83,7 +85,7 @@ export class DocumentService {
   toProjectFile(texSrc: Record<TexKey, string | undefined>): ProjectFile {
     return {
       app: 'enode-tree',
-      v: 7,
+      v: 8,
       S: { ...(this.settings.$state as TreeSettings) },
       L: this.tree.lines,
       nid: this.tree.nextId,
@@ -95,12 +97,14 @@ export class DocumentService {
         ay: t.ay,
         rot: t.rot,
         sc: t.sc,
+        fold: t.fold || 0,
       })),
     };
   }
 
   loadProjectFile(o: ProjectFile): void {
-    Object.assign(this.settings.$state, o.S);
+    /* keys missing from older files fall back to defaults, so old projects load exactly as before */
+    Object.assign(this.settings.$state, defaultSettings(), o.S);
     this.tree.lines = o.L;
     this.tree.nextId = o.nid;
     this.tree.selected = 0;

@@ -51,7 +51,23 @@ interface Joint {
   s: number; ang: number; size: number; Rp: number; bPar: number; pk: number;
 }
 
-interface LeafSpawn { p: THREE.Vector3; n: THREE.Vector3; T: THREE.Vector3 }
+interface LeafSpawn {
+  p: THREE.Vector3; n: THREE.Vector3; T: THREE.Vector3;
+  /** where it came from: tube row, ribbon, branch tip, count-at-dot */
+  kind?: 'row' | 'rib' | 'tip' | 'at';
+  /** host line + instance, and order along that host (for the first→last ramps) */
+  key?: string; k?: number;
+}
+
+const GOLDEN = 2.399963229728653;
+
+/** unit vector around axis T at azimuth a (stable reference, so azimuths line up along a host) */
+const azDir = (T: THREE.Vector3, a: number): THREE.Vector3 => {
+  const ref = Math.abs(T.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0);
+  const u = new V3().crossVectors(ref, T).normalize();
+  const v = new V3().crossVectors(T, u);
+  return u.multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)).normalize();
+};
 
 /** one front/back copy of a branch (ghost copies) */
 interface Instance {
@@ -147,7 +163,7 @@ export class GeometryService {
         b = bj.bPar + (mkR(r0) - bj.bPar) * t;
         w2 = 1 - t;
       } else {
-        r = r0 * (1 + Math.exp(-s * 5));
+        r = S.baseFlare ? r0 * (1 + Math.exp(-s * 5)) : r0;
         b = mkR(r);
       }
       if (i) sv += Math.hypot(s - rows[i - 1].s, r - rp);
@@ -156,15 +172,27 @@ export class GeometryService {
     }
     /* leaf spawn: hair-thin sections past the joint emit leaves along the bark */
     let acc = R();
+    const whorl = S.azMode === 'whorl', WN = Math.max(1, Math.round(S.whorlN || 1));
+    const rate = whorl ? S.dens / WN : S.dens;
+    let kk = 0, wr = 0;
     for (let i = 1; i <= n; i++) {
       const q = rows[i];
       if (q.r0 <= S.leafR && q.r0 > 0.006 && (!bj || q.s > bj.Rp + q.r0)) {
-        acc += S.dens * (q.s - rows[i - 1].s);
+        acc += rate * (q.s - rows[i - 1].s);
         while (acc >= 1) {
           acc -= 1;
-          const a = R() * 6.2832, ca = Math.cos(a), sa = Math.sin(a);
-          const nx = q.N.x * ca + q.B.x * sa, ny = q.N.y * ca + q.B.y * sa, nz = q.N.z * ca + q.B.z * sa;
-          o.out.push({ p: new V3(q.p.x + nx * q.r, q.p.y + ny * q.r, q.p.z + nz * q.r), n: new V3(nx, ny, nz), T: q.T });
+          const angs: number[] = [];
+          if (whorl) {
+            /* a ring: WN branchlets at the same spot, every other ring rotated half a step */
+            for (let j = 0; j < WN; j++) angs.push((wr * Math.PI) / WN + (j * 6.2832) / WN);
+            wr++;
+          } else if (S.azMode === 'golden') angs.push(kk++ * GOLDEN);
+          else angs.push(R() * 6.2832);
+          for (const a of angs) {
+            const ca = Math.cos(a), sa = Math.sin(a);
+            const nx = q.N.x * ca + q.B.x * sa, ny = q.N.y * ca + q.B.y * sa, nz = q.N.z * ca + q.B.z * sa;
+            o.out.push({ p: new V3(q.p.x + nx * q.r, q.p.y + ny * q.r, q.p.z + nz * q.r), n: new V3(nx, ny, nz), T: q.T, kind: 'row' });
+          }
         }
       }
     }
@@ -393,6 +421,47 @@ export class GeometryService {
     const ins: Record<number, Instance[]> = {};
     const jt: Record<string, Joint[][]> = {};
     const leaves: LeafSpawn[] = [];
+    /* host filter: depth (trunk = 0) and terminal lines */
+    const byId: Record<number, TreeLine> = {};
+    L.forEach((l) => { byId[l.id] = l; });
+    const hasKid = new Set<number>();
+    L.forEach((l) => { if (l.parent) hasKid.add(l.parent); });
+    const depthOf = (l: TreeLine): number => {
+      let d = 0, q: TreeLine | undefined = l;
+      while (q && q.parent && d < 64) { q = byId[q.parent]; d++; }
+      return d;
+    };
+    const hostOk = (l: TreeLine, kind: LeafSpawn['kind']): boolean => {
+      switch (S.hostMode) {
+        case 'tips': return kind === 'tip' || (kind === 'at' && !hasKid.has(l.id));
+        case 'depth': { const d = depthOf(l); return d >= S.hostDMin && d <= S.hostDMax; }
+        case 'line': return l.id === S.hostLine;
+        default: return true;
+      }
+    };
+    const addSp = (l: TreeLine, ki: number, sp: LeafSpawn): void => {
+      if (!hostOk(l, sp.kind)) return;
+      sp.key = l.id + ':' + ki;
+      leaves.push(sp);
+    };
+    const azOf = (k: number): number => {
+      if (S.azMode === 'golden') return k * GOLDEN;
+      if (S.azMode === 'whorl') { const N = Math.max(1, Math.round(S.whorlN || 1)); return ((k % N) * 6.2832) / N + (Math.floor(k / N) * Math.PI) / N; }
+      return R() * 6.2832;
+    };
+    /* count at a dot: N branchlets at one dot of the host */
+    const atDot = (l: TreeLine, ki: number, c: THREE.CatmullRomCurve3, rs: number[]): void => {
+      const N = Math.round(S.countN);
+      if (N <= 0 || !hostOk(l, 'at')) return;
+      const m = rs.length;
+      const j = S.countDot < 0 ? m - 1 : Math.min(m - 1, Math.round(S.countDot));
+      const f = m > 1 ? j / (m - 1) : 1;
+      const p = c.getPoint(f), T = c.getTangent(f).normalize();
+      for (let k = 0; k < N; k++) {
+        const n = azDir(T, azOf(k));
+        addSp(l, ki, { p: p.clone().addScaledVector(n, rs[j] * 0.5), n, T, kind: 'at' });
+      }
+    };
     const col = [new THREE.Color(S.c1).convertSRGBToLinear(), new THREE.Color(S.c2).convertSRGBToLinear()];
     const helpers = this.helpers;
 
@@ -506,58 +575,110 @@ export class GeometryService {
             const T = c.getTangent(t);
             const n = new V3(R() - 0.5, R() - 0.5, R() - 0.5);
             n.addScaledVector(T, -n.dot(T)).normalize();
-            leaves.push({ p: c.getPoint(t), n, T });
+            if (S.azMode !== 'random') n.copy(azDir(T, azOf(k)));
+            addSp(l, ki, { p: c.getPoint(t), n, T, kind: 'rib' });
           }
+          atDot(l, ki, c, rs);
           return;
         }
+        const loc: LeafSpawn[] = [];
         const bj = o.j ? { ...o.j, pi: l.parent && TI[l.parent] ? TI[l.parent][o.j.pk] : null } : null;
-        TI[l.id][ki] = this.tube(A, D, c, rs, R() * 5, { R, cut: helpers.isCut(l) && !o.m, jt: jt[l.id] && jt[l.id][ki], base: bj, out: leaves });
+        TI[l.id][ki] = this.tube(A, D, c, rs, R() * 5, { R, cut: helpers.isCut(l) && !o.m, jt: jt[l.id] && jt[l.id][ki], base: bj, out: loc });
+        loc.forEach((sp) => addSp(l, ki, sp));
         if (!helpers.isCut(l) && l.pts[l.pts.length - 1].r * o.s < 0.03) {
           const p = c.getPoint(1), T = c.getTangent(1);
           for (let k = 0; k < Math.round(S.dens / 3); k++) {
             const n = new V3(R() - 0.5, R() - 0.5, R() - 0.5);
             n.addScaledVector(T, -n.dot(T)).normalize();
+            if (S.azMode !== 'random') n.copy(azDir(T, azOf(k)));
             n.multiplyScalar(0.9).addScaledVector(T, 0.5).normalize();
-            leaves.push({ p, n, T });
+            addSp(l, ki, { p, n, T, kind: 'tip' });
           }
         }
+        atDot(l, ki, c, rs);
       });
     }
 
     const gt = (g: GeoBucket) => g.i.length / 3;
-    const max = S.cap ? Math.max(0, Math.floor(((S.capN as number) - gt(A) - gt(B) - gt(D) - gt(Fg)) / 2)) : 1e9;
+    const LT = this.leafTextures();
+    /* a folded card is 4 tris, a flat one 2 */
+    const tpl = LT.length ? LT.reduce((a, t) => a + (t.fold ? 4 : 2), 0) / LT.length : 2;
+    const max = S.cap ? Math.max(0, Math.floor(((S.capN as number) - gt(A) - gt(B) - gt(D) - gt(Fg)) / tpl)) : 1e9;
+    /* order along each host, for the first→last ramps */
+    const cnt: Record<string, number> = {};
+    for (const o of leaves) { const k = o.key as string; o.k = cnt[k] = (cnt[k] ?? -1) + 1; }
+    const lr = (a: number, b: number, u: number): number => a + (b - a) * u;
     const keep = leaves.length > max ? max / leaves.length : 1;
     this.lastTrim = keep < 1;
 
     /* leaf = textured quad pivoting on its anchor; grows along the parent surface normal, then random tilt + roll */
-    const LT = this.leafTextures();
     for (const o of leaves) {
       if (keep < 1 && R() > keep) continue;
       const t = LT[(R() * LT.length) | 0];
       if (!t) continue;
       const g = C[LT.indexOf(t)];
-      const n = o.n, T = o.T;
+      const T = o.T;
+      const tot = cnt[o.key as string] as number;
+      const ru = tot > 1 ? (o.k as number) / (tot - 1) : 0;
+      let n = o.n;
+      const pitch = lr(S.pitchFrom, S.pitchTo, ru);
+      if (pitch !== 0) {
+        /* pitch: turn the growth direction from the surface normal toward the host's axis */
+        const tp = T.clone().addScaledVector(n, -T.dot(n));
+        if (tp.lengthSq() > 1e-8) { const a = (pitch * Math.PI) / 180; n = n.clone().multiplyScalar(Math.cos(a)).addScaledVector(tp.normalize(), Math.sin(a)).normalize(); }
+      }
       const t1 = T.clone().addScaledVector(n, -T.dot(n));
       if (t1.lengthSq() < 1e-6) t1.set(1, 0, 0).addScaledVector(n, -n.x);
       t1.normalize();
       const t2 = new V3().crossVectors(n, t1);
       const tl = (S.tilt * Math.PI / 180) * R(), ph = R() * 6.2832;
       const d = n.clone().multiplyScalar(Math.cos(tl)).addScaledVector(t1, Math.sin(tl) * Math.cos(ph)).addScaledVector(t2, Math.sin(tl) * Math.sin(ph)).normalize();
+      const droop = (lr(S.droopFrom, S.droopTo, ru) * Math.PI) / 180;
+      if (droop !== 0) {
+        /* droop: rigid tilt of the whole flat card toward the ground (no extra geometry) */
+        const ax = new V3().crossVectors(d, new V3(0, 1, 0));
+        if (ax.lengthSq() > 1e-6) { ax.normalize(); d.applyAxisAngle(ax, new V3().crossVectors(ax, d).y < 0 ? droop : -droop); }
+      }
       let f = new V3().crossVectors(d, t1);
       if (f.lengthSq() < 1e-6) f.crossVectors(d, t2);
       f.normalize();
       const ro = (S.roll * Math.PI / 180) * (R() * 2 - 1) + t.rot * Math.PI / 180;
       f.multiplyScalar(Math.cos(ro)).addScaledVector(new V3().crossVectors(d, f), Math.sin(ro)).normalize();
       const sd = new V3().crossVectors(f, d).normalize();
-      const sz = S.leaf * t.sc * (0.7 + R() * 0.6);
+      const sz = S.leaf * t.sc * (0.7 + R() * 0.6) * lr(S.scFrom, S.scTo, ru);
       const W = (sz * t.img.width) / t.img.height;
       let u0 = -t.ax * W, u1 = (1 - t.ax) * W;
-      if (R() < 0.5) { const q = u0; u0 = -u1; u1 = -q; }
+      const mirror = R() < 0.5;
+      if (mirror) { const q = u0; u0 = -u1; u1 = -q; }
       const v0 = -t.ay * sz, v1 = (1 - t.ay) * sz;
       const b0 = g.p.length / 3;
       const cc = col[0].clone().lerp(col[1], R()).multiplyScalar(0.85 + R() * 0.3);
       const sh = [0.6, 1, 1, 1.15];
       const px = o.p.x - n.x * 0.004, py = o.p.y - n.y * 0.004, pz = o.p.z - n.z * 0.004;
+      const fold = ((t.fold || 0) * Math.PI) / 180;
+      if (fold !== 0) {
+        /* centre vertex line: the two halves hinge on it, edges swing toward (+) or away from (-) the front */
+        const cf = Math.cos(fold), sf = Math.sin(fold);
+        const uc = (0.5 - (mirror ? 1 - t.ax : t.ax)) * W;
+        const vs = [v0, v1];
+        const shF = [[0.6, 0.875, 1.15], [1, 1, 1]];
+        const nl = f.clone().multiplyScalar(cf).addScaledVector(sd, sf), nr = f.clone().multiplyScalar(cf).addScaledVector(sd, -sf);
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 3; c++) {
+            const hh = (c - 1) * 0.5 * W;
+            const u = uc + hh * cf, z = Math.abs(hh) * sf;
+            g.p.push(px + sd.x * u + d.x * vs[r] + f.x * z, py + sd.y * u + d.y * vs[r] + f.y * z, pz + sd.z * u + d.z * vs[r] + f.z * z);
+            const nn = c === 0 ? nl : c === 2 ? nr : f;
+            g.n.push(nn.x, nn.y, nn.z);
+            const s = shF[r][c];
+            g.c.push(cc.r * s, cc.g * s, cc.b * s);
+            g.lp.push(0, 0, 0); g.ln.push(0, 0, 1); g.b.push(0, 0, 0);
+            g.uv.push(c * 0.5, r);
+          }
+        }
+        for (const i of [0, 1]) g.i.push(b0 + i, b0 + i + 1, b0 + i + 3, b0 + i + 1, b0 + i + 4, b0 + i + 3);
+        continue;
+      }
       [[u0, v0, 0, 0], [u0, v1, 0, 1], [u1, v1, 1, 1], [u1, v0, 1, 0]].forEach((q, k) => {
         g.p.push(px + sd.x * q[0] + d.x * q[1], py + sd.y * q[0] + d.y * q[1], pz + sd.z * q[0] + d.z * q[1]);
         g.n.push(f.x, f.y, f.z);

@@ -67,7 +67,7 @@ const setMode = (m: 'tree' | 'leaf'): void => {
 };
 
 const hint = computed<string>(() => {
-  if (editor.mode === 'leaf') return 'Click / drag on the image: move the leaf anchor (stem base) · wheel: zoom · middle-drag or space+drag: pan · Esc: back';
+  if (editor.mode === 'leaf') return 'Click / drag on the image: move the branchlet anchor (stem base) · wheel: zoom · middle-drag or space+drag: pan · Esc: back';
   if (!tree.lines.length) return 'Click on the canvas to place the trunk base';
   if (tree.selectedPt >= 0) return 'Click empty space: extend (tip) or branch (mid dot) · Shift+click: fork from tip · drag blue square: thickness (parent follows) · Esc: stop';
   return 'Click on bark to start a branch (auto-binds to centre & parent width) · click a dot, then draw from it · Ctrl+click line: add dot';
@@ -91,7 +91,7 @@ const menus = computed<MenuDef[]>(() => ([
   ['View', [
     { label: 'Wireframe', action: () => { scene?.toggleWire(); }, key: '', enabled: 1, checked: () => wireframeOn.value },
     { label: 'Grid', action: () => { if (scene) scene.grid.visible = !scene.grid.visible; }, key: '', enabled: 1, checked: () => !!scene?.grid.visible },
-    { label: 'Leaf editor', action: () => setMode(editor.mode === 'leaf' ? 'tree' : 'leaf'), key: '', enabled: 1, checked: () => editor.mode === 'leaf' },
+    { label: 'Branchlet editor', action: () => setMode(editor.mode === 'leaf' ? 'tree' : 'leaf'), key: '', enabled: 1, checked: () => editor.mode === 'leaf' },
     0,
     { label: 'Reset 3D camera', action: () => scene?.resetCamera() },
     { label: 'Node text', action: () => { editor.graphMode = editor.graphMode === 'text' ? 'graph' : 'text'; }, key: '', enabled: 1, checked: () => editor.graphMode === 'text' },
@@ -275,7 +275,7 @@ onMounted(() => {
       fr.onload = () => {
         const im = new Image();
         im.onload = () => {
-          doc.push('Add leaf texture');
+          doc.push('Add branchlet');
           const tex = doc.textureService.mkTex(im, true);
           const def = doc.mkLeafTexture(im, f.name.replace(/\.[^.]+$/, ''), tex, mkLeafMat(tex));
           leafStore.add(def as never);
@@ -339,7 +339,7 @@ const onLeafSliderTouch = (k: string, label: string): void => {
 };
 const onRemoveLeafTexture = (): void => {
   if (leafStore.list.length < 2) return;
-  doc.push('Remove leaf texture');
+  doc.push('Remove branchlet');
   const t = leafStore.list[leafStore.selected] as unknown as { mat: import('three').ShaderMaterial };
   t.mat?.dispose?.();
   leafStore.removeSelected();

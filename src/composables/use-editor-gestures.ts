@@ -129,7 +129,7 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
       if (e.button !== 0) return;
       if (editor.mode === 'leaf') {
         if (v === front) {
-          doc.push('Move leaf anchor');
+          doc.push('Move branchlet anchor');
           drag = { m: 'anc', v };
           setAnc(px, py, getLT(), lsel(), editor.leaf);
         }

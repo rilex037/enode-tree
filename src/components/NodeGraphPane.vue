@@ -64,7 +64,7 @@ const toggleSide = (): void => { editor.sideVisible = !editor.sideVisible; };
   <section id="np" :class="{ leaf: editor.mode === 'leaf', text: editor.graphMode === 'text', col: editor.split === 'col', noside: !editor.sideVisible }">
     <header class="nph">
       <template v-if="editor.mode === 'leaf'">
-        <b>Leaf editor</b><span class="sp"></span>
+        <b>Branchlet editor</b><span class="sp"></span>
         <button @click="emit('back')">← Back to nodes</button>
       </template>
       <template v-else>
@@ -90,7 +90,7 @@ const toggleSide = (): void => { editor.sideVisible = !editor.sideVisible; };
     </header>
     <div class="npb">
       <div id="ed">
-        <span class="tag" id="edtag">{{ editor.mode === 'leaf' ? 'LEAF' : 'FRONT' }}</span>
+        <span class="tag" id="edtag">{{ editor.mode === 'leaf' ? 'BRANCHLET' : 'FRONT' }}</span>
         <canvas id="c2" ref="c2"></canvas>
       </div>
       <div id="sd">

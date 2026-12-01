@@ -19,10 +19,10 @@ const editor = useEditorStore();
 const tree = useTreeStore();
 
 /** the original's tsl(): touch('T'+uid+key) -> t[key]=v -> dirty=1 */
-const onLeafSlider = (key: 'rot' | 'sc', label: string, e: Event): void => {
+const onLeafSlider = (key: 'rot' | 'sc' | 'fold', label: string, e: Event): void => {
   const t = leafStore.current;
   if (!t) return;
-  props.touch(`T${t.uid}${key}`, `Leaf ${label}`);
+  props.touch(`T${t.uid}${key}`, `Branchlet ${label}`);
   t[key] = +((e.target as HTMLInputElement).value);
   tree.dirty = true;
 };
@@ -35,7 +35,7 @@ const leafUrl = (t: { img: HTMLImageElement | HTMLCanvasElement }): string => {
 <template>
   <div id="lpanel" :class="{ on: editor.mode === 'leaf' }">
     <div class="sec">
-      <h4>Leaf textures</h4>
+      <h4>Branchlets</h4>
       <div id="thumbs">
         <div
           v-for="(t, k) in leafStore.list"
@@ -52,16 +52,19 @@ const leafUrl = (t: { img: HTMLImageElement | HTMLCanvasElement }): string => {
       </div>
     </div>
     <div class="sec">
-      <h4>Selected texture</h4>
+      <h4>Selected branchlet</h4>
       <div class="r">Anchor<b id="anc">–</b></div>
       <div class="r">Rotate °<b>{{ leafStore.current?.rot ?? 0 }}</b></div>
       <input type="range" min="-180" max="180" step="5" :value="leafStore.current?.rot ?? 0" @input="onLeafSlider('rot', 'Rotate °', $event)">
       <div class="r">Size ×<b>{{ leafStore.current?.sc ?? 1 }}</b></div>
       <input type="range" min="0.3" max="3" step="0.05" :value="leafStore.current?.sc ?? 1" @input="onLeafSlider('sc', 'Size ×', $event)">
+      <div class="r">Fold °<b>{{ leafStore.current?.fold ?? 0 }}</b></div>
+      <input type="range" min="-90" max="90" step="5" :value="leafStore.current?.fold ?? 0" @input="onLeafSlider('fold', 'Fold °', $event)">
+      <div class="note" style="margin-top:0">Hinges the card on its centre line: + cups it toward the front, − folds it outward like a roof. 0 = flat.</div>
     </div>
     <div class="sec">
-      <h4>How leaves sit</h4>
-      <div class="note">The anchor dot stays on the branch. Each leaf grows out along the surface normal of the wood it sits on, then tilts and rolls by the random amounts under <i>Leaves</i>. Every leaf picks one of the textures above at random and may mirror.</div>
+      <h4>How branchlets sit</h4>
+      <div class="note">The anchor dot stays on the branch. Each branchlet grows out along the surface normal of the wood it sits on, then tilts and rolls by the random amounts under <i>Branchlets</i>. Placement options (azimuth, count at a dot, ramps, host filter) are under <i>Branchlet placement</i>. Every branchlet picks one of the cards above at random and may mirror.</div>
       <button class="full" id="lback" @click="emits('back')">Back to tree</button>
     </div>
   </div>

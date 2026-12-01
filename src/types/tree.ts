@@ -39,7 +39,32 @@ export interface TreeSettings {
   leafR: number;
   c1: string;
   c2: string;
+  /** auto placement: azimuth of each branchlet around its host */
+  azMode: AzimuthMode;
+  /** whorl: branchlets per ring */
+  whorlN: number;
+  /** count at a dot: N branchlets at one dot of each host line (0 = off) */
+  countN: number;
+  /** dot index for the count (-1 = last / top dot) */
+  countDot: number;
+  /** ramps over first to last branchlet of a host */
+  scFrom: number;
+  scTo: number;
+  pitchFrom: number;
+  pitchTo: number;
+  droopFrom: number;
+  droopTo: number;
+  /** which lines may carry branchlets */
+  hostMode: HostMode;
+  hostDMin: number;
+  hostDMax: number;
+  hostLine: number;
+  /** widening at the base of an unbound (trunk) line; on = original look */
+  baseFlare: boolean;
 }
+
+export type AzimuthMode = 'random' | 'golden' | 'whorl';
+export type HostMode = 'all' | 'tips' | 'depth' | 'line';
 
 /** Wood texture slots: bark, branch, cut-end, fruit. */
 export type TexKey = 'b' | 'r' | 'c' | 'f';
@@ -54,7 +79,12 @@ export interface LeafTextureDef {
   ay: number;
   rot: number;
   sc: number;
+  /** fold along the centre line, degrees: + edges toward the front (cupped inward), - outward (roof). 0 = flat 2-tri card */
+  fold?: number;
 }
+
+/** a branchlet def = one card with one transparent PNG */
+export type BranchletDef = LeafTextureDef;
 
 export type EditorMode = 'tree' | 'leaf';
 
@@ -99,7 +129,7 @@ export interface ProjectFile {
   L: TreeLine[];
   nid: number;
   tex: Partial<Record<TexKey, string>>;
-  LT: Array<Pick<LeafTextureDef, 'name' | 'ax' | 'ay' | 'rot' | 'sc'> & { url: string }>;
+  LT: Array<Pick<LeafTextureDef, 'name' | 'ax' | 'ay' | 'rot' | 'sc' | 'fold'> & { url: string }>;
 }
 
 /** One undo history entry. */
