@@ -43,10 +43,6 @@ export interface TreeSettings {
   azMode: AzimuthMode;
   /** whorl: branchlets per ring */
   whorlN: number;
-  /** count at a dot: N branchlets at one dot of each host line (0 = off) */
-  countN: number;
-  /** dot index for the count (-1 = last / top dot) */
-  countDot: number;
   /** ramps over first to last branchlet of a host */
   scFrom: number;
   scTo: number;
@@ -83,6 +79,8 @@ export interface LeafTextureDef {
   sc: number;
   /** fold along the centre line, degrees: + edges toward the front (cupped inward), - outward (roof). 0 = flat 2-tri card */
   fold?: number;
+  /** bend along the length, degrees: + tip toward the front, - toward the back. 0 = straight */
+  pinch?: number;
 }
 
 /** a branchlet def = one card with one transparent PNG */
@@ -118,9 +116,7 @@ export interface LineSample {
 
 /** Export options from the dialog. */
 export interface ExportOptions {
-  bake: boolean;
   size: number;
-  atlas: boolean;
 }
 
 /** Persisted project file. */
@@ -131,7 +127,7 @@ export interface ProjectFile {
   L: TreeLine[];
   nid: number;
   tex: Partial<Record<TexKey, string>>;
-  LT: Array<Pick<LeafTextureDef, 'name' | 'ax' | 'ay' | 'rot' | 'sc' | 'fold'> & { url: string }>;
+  LT: Array<Pick<LeafTextureDef, 'name' | 'ax' | 'ay' | 'rot' | 'sc' | 'fold' | 'pinch'> & { url: string }>;
 }
 
 /** One undo history entry. */

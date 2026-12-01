@@ -20,8 +20,6 @@ export const defaultSettings = (): TreeSettings => ({
   c2: '#ffffff',
   azMode: 'random',
   whorlN: 5,
-  countN: 0,
-  countDot: -1,
   scFrom: 1,
   scTo: 1,
   pitchFrom: 0,

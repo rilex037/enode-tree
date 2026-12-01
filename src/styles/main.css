@@ -27,7 +27,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px/1.3
 #np.leaf #ed canvas{cursor:crosshair}
 #gl{position:absolute;inset:0}
 .tag{position:absolute;left:8px;top:6px;color:var(--m);font-size:11px;pointer-events:none;z-index:2}
-#panel,#lpanel{position:absolute;right:8px;top:8px;bottom:8px;width:190px;overflow:auto;z-index:3;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#panel,#lpanel{position:absolute;right:8px;top:8px;max-height:calc(100% - 16px);width:190px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;z-index:3;display:flex;flex-direction:column;gap:6px}
 #lpanel{display:none}#panel.off{display:none}#lpanel.on{display:flex}
 .sec{background:var(--p);border:1px solid var(--l);border-radius:7px;padding:8px 10px;pointer-events:auto;flex:none}
 .sec h4{margin:0 0 4px;font-size:12px}
@@ -46,8 +46,9 @@ select,.full{width:100%;background:#15151a;color:var(--t);border:1px solid var(-
  #app{grid-template:auto minmax(150px,52%) minmax(0,1fr) 24px/minmax(0,1fr)}#np .npb{flex-direction:column}#np #sd{border-left:0;border-top:1px solid #000}
  #menu,#st{grid-column:1}#menu .sp{display:none}#brand{margin-right:2px}
  #np{grid-row:2;border-right:0;border-bottom:1px solid #000}#vw{grid-row:3}#st{grid-row:4}
- #panel,#lpanel{width:min(200px,64%);max-height:calc(100% - 16px);bottom:auto}
+ #panel,#lpanel{width:min(200px,64%)}
  #st{overflow-x:auto;scrollbar-width:none}#st::-webkit-scrollbar{display:none}}
+.rng{display:flex;gap:6px;align-items:center;margin-top:3px;color:var(--m)}.rng input{flex:1;min-width:0;width:0;background:#15151a;color:var(--t);border:1px solid var(--l);border-radius:4px;padding:3px 4px;font:inherit}
 .row input[type=number]{width:74px;background:#15151a;color:var(--t);border:1px solid var(--l);border-radius:4px;padding:2px 4px;font:inherit}
 .dlg{position:fixed;inset:0;z-index:9;background:#0009;display:none;align-items:center;justify-content:center;padding:12px}
 .dlg.on{display:flex}.dlg .box{background:#242428;border:1px solid var(--l);border-radius:8px;padding:14px;width:min(360px,100%);max-height:100%;overflow:auto}

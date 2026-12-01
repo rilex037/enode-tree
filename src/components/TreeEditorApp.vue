@@ -22,6 +22,7 @@ import SettingsPanel from '@/components/SettingsPanel.vue';
 import LeafTexturePanel from '@/components/LeafTexturePanel.vue';
 import StatusBar from '@/components/StatusBar.vue';
 import ExportDialog from '@/components/ExportDialog.vue';
+import DimensionHud from '@/components/DimensionHud.vue';
 import HelpDialog from '@/components/HelpDialog.vue';
 import * as THREE from 'three';
 import type { ExportOptions, TexKey } from '@/types/tree';
@@ -44,8 +45,7 @@ const helpOpen = ref(false);
 const exportOpen = ref(false);
 
 const polys = ref('');
-const exportInfo = ref('');
-const exportBusy = ref(false);
+const exportNote = ref('');
 
 const doc = useAppDocument();
 
@@ -67,6 +67,7 @@ const setMode = (m: 'tree' | 'leaf'): void => {
 };
 
 const hint = computed<string>(() => {
+  if (exportNote.value) return exportNote.value;
   if (editor.mode === 'leaf') return 'Click / drag on the image: move the branchlet anchor (stem base) · wheel: zoom · middle-drag or space+drag: pan · Esc: back';
   if (!tree.lines.length) return 'Click on the canvas to place the trunk base';
   if (tree.selectedPt >= 0) return 'Click empty space: extend (tip) or branch (mid dot) · Shift+click: fork from tip · drag blue square: thickness (parent follows) · Esc: stop';
@@ -91,6 +92,7 @@ const menus = computed<MenuDef[]>(() => ([
   ['View', [
     { label: 'Wireframe', action: () => { scene?.toggleWire(); }, key: '', enabled: 1, checked: () => wireframeOn.value },
     { label: 'Grid', action: () => { if (scene) scene.grid.visible = !scene.grid.visible; }, key: '', enabled: 1, checked: () => !!scene?.grid.visible },
+    { label: 'Dimensions', action: () => { showDims.value = !showDims.value; }, key: '', enabled: 1, checked: () => showDims.value },
     { label: 'Branchlet editor', action: () => setMode(editor.mode === 'leaf' ? 'tree' : 'leaf'), key: '', enabled: 1, checked: () => editor.mode === 'leaf' },
     0,
     { label: 'Reset 3D camera', action: () => scene?.resetCamera() },
@@ -114,6 +116,8 @@ const menus = computed<MenuDef[]>(() => ([
 ]));
 
 const wireframeOn = ref(false);
+const showDims = ref(true);
+const dims = ref({ h: 0, w: 0 });
 const canUndo = ref(false);
 const canRedo = ref(false);
 const undoLabels = ref<{ undo: string; redo: string }>({ undo: '', redo: '' });
@@ -157,16 +161,14 @@ const resetTex = (): void => {
 
 const runExport = async (o: ExportOptions): Promise<void> => {
   if (!exporter) return;
-  exportBusy.value = true;
-  exportInfo.value = 'Baking… (the page freezes for a few seconds)';
-  await new Promise((r) => setTimeout(r, 30));
+  exportNote.value = 'Exporting… (the page freezes for a few seconds)';
+  await new Promise((r) => setTimeout(r, 50));
   try {
-    const t = await exporter.doExport(o);
-    exportInfo.value = 'Exported: ' + t;
+    exportNote.value = 'Exported: ' + (await exporter.doExport(o));
   } catch (e) {
-    exportInfo.value = 'Export failed: ' + ((e as Error)?.message || String(e));
+    exportNote.value = 'Export failed: ' + ((e as Error)?.message || String(e));
   }
-  exportBusy.value = false;
+  setTimeout(() => { exportNote.value = ''; }, 10000);
 };
 
 let loopHandle = 0;
@@ -204,6 +206,12 @@ onMounted(() => {
     () => ({ ...(settings.$state as import('@/types/tree').TreeSettings) }),
     () => leafMats.value,
   );
+
+  scene.pivot = () => {
+    const root = tree.lines.find((l) => !l.parent && l.pts.length);
+    const p = root?.pts[0];
+    return new THREE.Vector3(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
+  };
 
   const bake = new BakeService(
     scene.renderer,
@@ -365,6 +373,7 @@ const relinkAndRegen = (): void => {
   tree.relink();
   const built = geo.build();
   const tris = scene!.regen(built, geo.islands, leafMats.value, geo.lastTrim);
+  dims.value = { ...scene!.dims };
   polys.value = 'Polys ' + tris.toLocaleString() + (geo.lastTrim ? '  ·  leaves trimmed to the limit' : '');
   tree.dirty = false;
 };
@@ -379,12 +388,13 @@ const relinkAndRegen = (): void => {
     <div id="vw">
       <span class="tag">3D</span>
       <div id="gl" ref="glEl"></div>
+      <dimension-hud v-if="showDims" :h="dims.h" :w="dims.w" />
       <settings-panel :tris="polys" :touch="doc.touch" @shape="onShapeSel" @radius="onRadiusSel" @delete-line="onDeleteLine" @open-leaf-editor="setMode('leaf')" />
       <leaf-texture-panel :touch="onLeafSliderTouch" @add-png="() => fileLeaf?.click()" @remove="onRemoveLeafTexture" @select="onSelectLeafTexture" @back="setMode('tree')" />
     </div>
     <status-bar :hint="hint" :polys="polys" />
   </div>
-  <export-dialog :open="exportOpen" :info="exportInfo" :busy="exportBusy" @close="exportOpen = false" @export="runExport" />
+  <export-dialog :open="exportOpen" @close="exportOpen = false" @export="runExport" />
   <help-dialog :open="helpOpen" @close="helpOpen = false" />
   <input type="file" id="fproj" accept=".json,application/json" ref="fileProj" hidden>
   <input type="file" id="fi" accept="image/*" ref="fileTex" hidden>

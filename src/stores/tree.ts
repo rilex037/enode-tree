@@ -65,7 +65,7 @@ export const useTreeStore = defineStore('treeStore', {
     /** thickness of dot i of line l. A branch's BASE dot is bound to its parent: it sets the ratio k, and a base
      *  fatter than 85% of the parent thickens the parent's dots too (recursively), exactly like the original. */
     setR(l: TreeLine, i: number, r: number): void {
-      r = clamp(r, 0.004, 0.45);
+      r = clamp(r, 0.001, 0.45);
       const p = i === 0 && l.parent ? this.byId(l.parent) : undefined;
       if (p) {
         const R = lerpR(p.pts.map((q) => q.r), l.pt);
@@ -110,8 +110,8 @@ export const useTreeStore = defineStore('treeStore', {
         const p0 = l.pts[0];
         const dx = q.x - p0.x, dy = q.y - p0.y, dz = q.z - (p0.z || 0);
         if (dx || dy || dz) l.pts.forEach((a) => { a.x += dx; a.y += dy; a.z = (a.z || 0) + dz; });
-        const f = Math.max(0.004, l.k * R) / p0.r;
-        if (Math.abs(f - 1) > 1e-6) l.pts.forEach((a) => { a.r = Math.max(0.003, a.r * f); });
+        const f = Math.max(0.001, l.k * R) / p0.r;
+        if (Math.abs(f - 1) > 1e-6) l.pts.forEach((a) => { a.r = Math.max(0.001, a.r * f); });
       }
     },
     /** replace the whole graph (node text); keeps the selection when it still exists */

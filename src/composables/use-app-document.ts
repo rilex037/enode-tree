@@ -111,7 +111,7 @@ export const useAppDocument = () => {
       o.LT.forEach((q, i) => {
         const tex = mkLeafTexOf(lts[i]);
         const def = mkLeafTexture(lts[i], q.name, tex, mkMat(tex));
-        def.ax = q.ax; def.ay = q.ay; def.rot = q.rot; def.sc = q.sc; def.fold = q.fold || 0;
+        def.ax = q.ax; def.ay = q.ay; def.rot = q.rot; def.sc = q.sc; def.fold = q.fold || 0; def.pinch = q.pinch || 0;
         leafStore.list.push(def);
       });
       leafStore.selected = 0;

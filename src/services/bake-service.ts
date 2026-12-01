@@ -20,8 +20,8 @@ export const shelf = (items: Array<{ w: number; h: number }>, S: number): { pos:
   return { pos, h: y + rh };
 };
 
-/* texel density per island: thick wood (what you actually look at) gets more pixels than hair-thin twigs */
-const islF = (o: UvIsland): number => (o.type === 'tube' ? clamp(Math.sqrt(o.w / 6.2832 / 0.05), 0.6, 1.5) : o.type === 'cap' ? 1 : 0.7);
+/* texel density per island, roughly proportional to radius: trunks get the most pixels, hair-thin twigs the least */
+const islF = (o: UvIsland): number => (o.type === 'tube' ? clamp(Math.pow(o.w / 6.2832 / 0.05, 0.8), 0.25, 2.5) : o.type === 'cap' ? 1 : 0.5);
 
 const BVS = `attribute vec3 aLP,aLN,aLP2,aLN2,aB;varying vec3 vLP,vLN,vLP2,vLN2,vB;
 void main(){vLP=aLP;vLN=aLN;vLP2=aLP2;vLN2=aLN2;vB=aB;gl_Position=vec4(position.xy*2.-1.,0.,1.);}`;
@@ -294,31 +294,28 @@ export class GlbExportService {
     const G = this.built();
     const std = (map: THREE.Texture, x: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial =>
       new THREE.MeshStandardMaterial(Object.assign({ map, roughness: 1 } as THREE.MeshStandardMaterialParameters, x));
+    /* origin = centre of the footprint (x, z) at the lowest point (y), baked into the vertices */
+    const bb = new THREE.Box3();
+    for (const b of [G.A, G.B, G.D, G.F, ...G.C]) {
+      for (let i = 0; i < b.p.length; i += 3) bb.expandByPoint(new THREE.Vector3(b.p[i], b.p[i + 1], b.p[i + 2]));
+    }
+    const pv = bb.isEmpty() ? new THREE.Vector3() : new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
     const add = (d: GeoBucket, name: string, m: THREE.Material): void => {
       if (!d.i.length) return;
-      const mesh = new THREE.Mesh(this.geoOf(d, false), m);
+      const geo = this.geoOf(d, false);
+      geo.translate(-pv.x, -pv.y, -pv.z);
+      const mesh = new THREE.Mesh(geo, m);
       mesh.name = name;
       g.add(mesh);
     };
     const info: string[] = [];
-    if (o.bake) {
-      const r = this.bake.bakeWood(o.size);
-      add(this.bake.bakeCache!.g, 'wood', std(this.bake.bakeCache!.tex));
-      info.push(`wood baked into one ${o.size}×${o.size} texture, ${r.islands} UV islands, ${r.used}% of the atlas used`);
-    } else {
-      add(G.A, 'bark', std(this.tex.b));
-      add(G.B, 'twigs', std(this.tex.r));
-      add(G.D, 'cut ends', std(this.tex.c));
-      info.push('wood unbaked (cylindrical UVs, 3 materials)');
-    }
-    if (G.F.i.length) { add(G.F, 'fruit', std(this.tex.f)); info.push('fruit: own mesh + texture'); }
-    if (o.atlas) {
-      const a = this.bake.leafAtlas(this.leafTextures(), G.C);
-      add(a.g, 'leaves', std(a.t, { alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true }));
-      info.push(`leaves: ${this.leafTextures().length} texture(s) packed into one ${a.size}×${a.size} atlas, alpha-masked`);
-    } else {
-      G.C.forEach((d, k) => add(d, 'leaves ' + (k + 1), std(this.texOf(k), { alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true })));
-    }
+    const r = this.bake.bakeWood(o.size);
+    add(this.bake.bakeCache!.g, 'wood', std(this.bake.bakeCache!.tex));
+    info.push(`wood ${o.size}×${o.size}, ${r.islands} UV islands, ${r.used}% used`);
+    if (G.F.i.length) add(G.F, 'fruit', std(this.tex.f));
+    const a = this.bake.leafAtlas(this.leafTextures(), G.C);
+    add(a.g, 'leaves', std(a.t, { alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true }));
+    info.push(`leaves ${a.size}×${a.size}`);
     return new Promise((ok, no) => {
       try {
         new GLTFExporter().parse(g, (buf: ArrayBuffer) => {
@@ -332,9 +329,5 @@ export class GlbExportService {
         }, { binary: true } as Record<string, unknown>);
       } catch (e) { no(e); }
     });
-  }
-
-  private texOf(k: number): THREE.Texture {
-    return this.leafTextures()[k] ? (this.leafTextures()[k] as LeafTextureDef & { tex: THREE.Texture }).tex : this.tex.b;
   }
 }

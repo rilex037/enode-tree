@@ -4,6 +4,32 @@ import type { TreeLine, TreeSettings, LeafTextureDef, LineShape } from '@/types/
 const V3 = THREE.Vector3;
 import { clamp, sm, lerpR as lerpRu, smoothR as smoothRu } from '@/utils/math';
 
+const cropCache = new WeakMap<object, [number, number, number, number]>();
+/** opaque bounds of a branchlet image as [x0, y0, x1, y1] in UV (0..1, y up), so cards do not carry transparent margins
+ *  (they would still count in every bounding box and make the tree look like it floats). Falls back to the full image. */
+export const opaqueBox = (img: { width: number; height: number }): [number, number, number, number] => {
+  const hit = cropCache.get(img);
+  if (hit) return hit;
+  let box: [number, number, number, number] = [0, 0, 1, 1];
+  try {
+    const w = img.width, h = img.height;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d', { willReadFrequently: true })!;
+    c.drawImage(img as unknown as CanvasImageSource, 0, 0);
+    const d = c.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    if (x1 >= x0 && y1 >= y0) box = [Math.max(0, x0 - 1) / w, 1 - Math.min(h, y1 + 2) / h, Math.min(w, x1 + 2) / w, 1 - Math.max(0, y0 - 1) / h];
+  } catch { /* no canvas: keep the full image */ }
+  cropCache.set(img, box);
+  return box;
+};
+
 /** Raw buffer soup: one flat mesh per material bucket. */
 export interface GeoBucket {
   p: number[]; n: number[]; lp: number[]; ln: number[]; lp2: number[]; ln2: number[];
@@ -53,8 +79,8 @@ interface Joint {
 
 interface LeafSpawn {
   p: THREE.Vector3; n: THREE.Vector3; T: THREE.Vector3;
-  /** where it came from: tube row, ribbon, branch tip, count-at-dot */
-  kind?: 'row' | 'rib' | 'tip' | 'at';
+  /** where it came from: tube row, ribbon, branch tip */
+  kind?: 'row' | 'rib' | 'tip';
   /** host line + instance, and order along that host (for the first→last ramps) */
   key?: string; k?: number;
 }
@@ -177,7 +203,7 @@ export class GeometryService {
     let kk = 0, wr = 0;
     for (let i = 1; i <= n; i++) {
       const q = rows[i];
-      if (q.r0 <= S.leafR && q.r0 > 0.006 && (!bj || q.s > bj.Rp + q.r0)) {
+      if (q.r0 <= S.leafR && q.r0 > Math.min(0.006, S.leafR * 0.3) && (!bj || q.s > bj.Rp + q.r0)) {
         acc += rate * (q.s - rows[i - 1].s);
         while (acc >= 1) {
           acc -= 1;
@@ -424,8 +450,6 @@ export class GeometryService {
     /* host filter: depth (trunk = 0) and terminal lines */
     const byId: Record<number, TreeLine> = {};
     L.forEach((l) => { byId[l.id] = l; });
-    const hasKid = new Set<number>();
-    L.forEach((l) => { if (l.parent) hasKid.add(l.parent); });
     const depthOf = (l: TreeLine): number => {
       let d = 0, q: TreeLine | undefined = l;
       while (q && q.parent && d < 64) { q = byId[q.parent]; d++; }
@@ -433,7 +457,7 @@ export class GeometryService {
     };
     const hostOk = (l: TreeLine, kind: LeafSpawn['kind']): boolean => {
       switch (S.hostMode) {
-        case 'tips': return kind === 'tip' || (kind === 'at' && !hasKid.has(l.id));
+        case 'tips': return kind === 'tip';
         case 'depth': { const d = depthOf(l); return d >= S.hostDMin && d <= S.hostDMax; }
         case 'line': return l.id === S.hostLine;
         default: return true;
@@ -448,19 +472,6 @@ export class GeometryService {
       if (S.azMode === 'golden') return k * GOLDEN;
       if (S.azMode === 'whorl') { const N = Math.max(1, Math.round(S.whorlN || 1)); return ((k % N) * 6.2832) / N + (Math.floor(k / N) * Math.PI) / N; }
       return R() * 6.2832;
-    };
-    /* count at a dot: N branchlets at one dot of the host */
-    const atDot = (l: TreeLine, ki: number, c: THREE.CatmullRomCurve3, rs: number[]): void => {
-      const N = Math.round(S.countN);
-      if (N <= 0 || !hostOk(l, 'at')) return;
-      const m = rs.length;
-      const j = S.countDot < 0 ? m - 1 : Math.min(m - 1, Math.round(S.countDot));
-      const f = m > 1 ? j / (m - 1) : 1;
-      const p = c.getPoint(f), T = c.getTangent(f).normalize();
-      for (let k = 0; k < N; k++) {
-        const n = azDir(T, azOf(k));
-        addSp(l, ki, { p: p.clone().addScaledVector(n, rs[j] * 0.5), n, T, kind: 'at' });
-      }
     };
     const col = [new THREE.Color(S.c1).convertSRGBToLinear(), new THREE.Color(S.c2).convertSRGBToLinear()];
     const helpers = this.helpers;
@@ -578,7 +589,6 @@ export class GeometryService {
             if (S.azMode !== 'random') n.copy(azDir(T, azOf(k)));
             addSp(l, ki, { p: c.getPoint(t), n, T, kind: 'rib' });
           }
-          atDot(l, ki, c, rs);
           return;
         }
         const loc: LeafSpawn[] = [];
@@ -595,14 +605,13 @@ export class GeometryService {
             addSp(l, ki, { p, n, T, kind: 'tip' });
           }
         }
-        atDot(l, ki, c, rs);
       });
     }
 
     const gt = (g: GeoBucket) => g.i.length / 3;
     const LT = this.leafTextures();
-    /* a folded card is 4 tris, a flat one 2 */
-    const tpl = LT.length ? LT.reduce((a, t) => a + (t.fold ? 4 : 2), 0) / LT.length : 2;
+    /* tris per card: (cols-1) * (rows-1) * 2, cols = 3 when folded, rows = 4 when pinched */
+    const tpl = LT.length ? LT.reduce((a, t) => a + (t.fold ? 2 : 1) * (t.pinch ? 3 : 1) * 2, 0) / LT.length : 2;
     const max = S.cap ? Math.max(0, Math.floor(((S.capN as number) - gt(A) - gt(B) - gt(D) - gt(Fg)) / tpl)) : 1e9;
     /* order along each host, for the first→last ramps */
     const cnt: Record<string, number> = {};
@@ -655,10 +664,13 @@ export class GeometryService {
       const sd = new V3().crossVectors(f, d).normalize();
       const sz = S.leaf * t.sc * (0.7 + R() * 0.6) * lr(S.scFrom, S.scTo, ru);
       const W = (sz * t.img.width) / t.img.height;
-      let u0 = -t.ax * W, u1 = (1 - t.ax) * W;
+      const [cx0, cy0, cx1, cy1] = opaqueBox(t.img);
       const mirror = R() < 0.5;
-      if (mirror) { const q = u0; u0 = -u1; u1 = -q; }
-      const v0 = -t.ay * sz, v1 = (1 - t.ay) * sz;
+      /* card = the opaque part of the image only; mirroring flips the image about the anchor */
+      const ua = (cx0 - t.ax) * W, ub = (cx1 - t.ax) * W;
+      const u0 = mirror ? -ub : ua, u1 = mirror ? -ua : ub;
+      const uL = mirror ? cx1 : cx0, uR = mirror ? cx0 : cx1;
+      const v0 = (cy0 - t.ay) * sz, v1 = (cy1 - t.ay) * sz;
       /* softened normal: card normal blended toward "outward from the crown axis + a bit up".
          The card's front (winding + normal) is the side that faces outward, so the blend never cancels. */
       const ns = new V3(o.p.x - cen.x, 0, o.p.z - cen.z);
@@ -670,36 +682,51 @@ export class GeometryService {
       const cc = col[0].clone().lerp(col[1], R()).multiplyScalar(0.85 + R() * 0.3);
       const sh = [0.6, 1, 1, 1.15];
       const px = o.p.x - n.x * 0.004, py = o.p.y - n.y * 0.004, pz = o.p.z - n.z * 0.004;
-      const fold = ((t.fold || 0) * Math.PI) / 180;
-      if (fold !== 0) {
-        /* centre vertex line: the two halves hinge on it, edges swing toward (+) or away from (-) the front */
+      const fold = ((t.fold || 0) * Math.PI) / 180, pinch = ((t.pinch || 0) * Math.PI) / 180;
+      if (fold !== 0 || pinch !== 0) {
+        /* grid card. fold hinges the halves on the centre line (3 columns), pinch bends the card along its length
+           (4 rows, so the curve is not blocky). both 0 = the flat 2-tri quad below. */
+        const cols = fold !== 0 ? 3 : 2, rows = pinch !== 0 ? 4 : 2;
         const cf = Math.cos(fold), sf = Math.sin(fold);
-        const uc = (0.5 - (mirror ? 1 - t.ax : t.ax)) * W;
-        const vs = [v0, v1];
-        const shF = [[0.6, 0.875, 1.15], [1, 1, 1]];
-        const nl = sn(f.clone().multiplyScalar(cf).addScaledVector(sd, sf)), nr = sn(f.clone().multiplyScalar(cf).addScaledVector(sd, -sf)), nc = sn(f);
-        for (let r = 0; r < 2; r++) {
-          for (let c = 0; c < 3; c++) {
-            const hh = (c - 1) * 0.5 * W;
+        const Wc = (cx1 - cx0) * W;
+        const uc = ((mirror ? t.ax - (cx0 + cx1) / 2 : (cx0 + cx1) / 2 - t.ax)) * W;
+        const len = v1 - v0, kb = pinch / Math.max(v1, 1e-6);
+        for (let r = 0; r < rows; r++) {
+          const v = v0 + (len * r) / (rows - 1);
+          /* bend starts at the anchor (v = 0): below it the card stays straight */
+          const a = pinch !== 0 && v > 0 ? kb * v : 0;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const along = a !== 0 ? sa / kb : v, out = a !== 0 ? (1 - ca) / kb : 0;
+          /* row frame: growth axis d_r and front f_r */
+          const fr_ = f.clone().multiplyScalar(ca).addScaledVector(d, -sa);
+          const nl = sn(fr_.clone().multiplyScalar(cf).addScaledVector(sd, sf)), nr = sn(fr_.clone().multiplyScalar(cf).addScaledVector(sd, -sf)), nc = sn(fr_);
+          for (let c = 0; c < cols; c++) {
+            const hh = (c / (cols - 1) - 0.5) * Wc;
             const u = uc + hh * cf, z = Math.abs(hh) * sf;
-            g.p.push(px + sd.x * u + d.x * vs[r] + f.x * z, py + sd.y * u + d.y * vs[r] + f.y * z, pz + sd.z * u + d.z * vs[r] + f.z * z);
-            const nn = c === 0 ? nl : c === 2 ? nr : nc;
+            g.p.push(
+              px + sd.x * u + d.x * along + f.x * out + fr_.x * z,
+              py + sd.y * u + d.y * along + f.y * out + fr_.y * z,
+              pz + sd.z * u + d.z * along + f.z * out + fr_.z * z,
+            );
+            const nn = c === 0 ? nl : c === cols - 1 ? nr : nc;
             g.n.push(nn.x, nn.y, nn.z);
-            const s = shF[r][c];
-            g.c.push(cc.r * s, cc.g * s, cc.b * s);
+            const sc = (0.6 + (1.15 - 0.6) * (c / (cols - 1))) * (1 - r / (rows - 1)) + r / (rows - 1);
+            g.c.push(cc.r * sc, cc.g * sc, cc.b * sc);
             g.lp.push(0, 0, 0); g.ln.push(0, 0, 1); g.b.push(0, 0, 0);
-            g.uv.push(mirror ? 1 - c * 0.5 : c * 0.5, r);
+            g.uv.push(uL + (uR - uL) * (c / (cols - 1)), cy0 + (cy1 - cy0) * (r / (rows - 1)));
           }
         }
         /* (0,1,3) winds toward -f, so the front-facing side (fr = +1) needs the reversed order */
-        for (const i of [0, 1]) {
-          const a = b0 + i, b = b0 + i + 1, c2 = b0 + i + 3, d2 = b0 + i + 4;
-          if (fr > 0) g.i.push(a, c2, b, b, c2, d2); else g.i.push(a, b, c2, b, d2, c2);
+        for (let r = 0; r < rows - 1; r++) {
+          for (let c = 0; c < cols - 1; c++) {
+            const a = b0 + r * cols + c, b = a + 1, c2 = a + cols, d2 = c2 + 1;
+            if (fr > 0) g.i.push(a, c2, b, b, c2, d2); else g.i.push(a, b, c2, b, d2, c2);
+          }
         }
         continue;
       }
       const nf = sn(f);
-      [[u0, v0, 0, 0], [u0, v1, 0, 1], [u1, v1, 1, 1], [u1, v0, 1, 0]].forEach((q, k) => {
+      [[u0, v0, uL, cy0], [u0, v1, uL, cy1], [u1, v1, uR, cy1], [u1, v0, uR, cy0]].forEach((q, k) => {
         g.p.push(px + sd.x * q[0] + d.x * q[1], py + sd.y * q[0] + d.y * q[1], pz + sd.z * q[0] + d.z * q[1]);
         g.n.push(nf.x, nf.y, nf.z);
         g.c.push(cc.r * sh[k], cc.g * sh[k], cc.b * sh[k]);

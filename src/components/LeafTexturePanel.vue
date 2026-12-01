@@ -19,7 +19,7 @@ const editor = useEditorStore();
 const tree = useTreeStore();
 
 /** the original's tsl(): touch('T'+uid+key) -> t[key]=v -> dirty=1 */
-const onLeafSlider = (key: 'rot' | 'sc' | 'fold', label: string, e: Event): void => {
+const onLeafSlider = (key: 'rot' | 'sc' | 'fold' | 'pinch', label: string, e: Event): void => {
   const t = leafStore.current;
   if (!t) return;
   props.touch(`T${t.uid}${key}`, `Branchlet ${label}`);
@@ -60,11 +60,10 @@ const leafUrl = (t: { img: HTMLImageElement | HTMLCanvasElement }): string => {
       <input type="range" min="0.3" max="3" step="0.05" :value="leafStore.current?.sc ?? 1" @input="onLeafSlider('sc', 'Size ×', $event)">
       <div class="r">Fold °<b>{{ leafStore.current?.fold ?? 0 }}</b></div>
       <input type="range" min="-90" max="90" step="5" :value="leafStore.current?.fold ?? 0" @input="onLeafSlider('fold', 'Fold °', $event)">
-      <div class="note" style="margin-top:0">Hinges the card on its centre line: + cups it toward the front, − folds it outward like a roof. 0 = flat.</div>
+      <div class="r">Pinch °<b>{{ leafStore.current?.pinch ?? 0 }}</b></div>
+      <input type="range" min="-90" max="90" step="5" :value="leafStore.current?.pinch ?? 0" @input="onLeafSlider('pinch', 'Pinch °', $event)">
     </div>
     <div class="sec">
-      <h4>How branchlets sit</h4>
-      <div class="note">The anchor dot stays on the branch. Each branchlet grows out along the surface normal of the wood it sits on, then tilts and rolls by the random amounts under <i>Branchlets</i>. Placement options (azimuth, count at a dot, ramps, host filter) are under <i>Branchlet placement</i>. Every branchlet picks one of the cards above at random and may mirror.</div>
       <button class="full" id="lback" @click="emits('back')">Back to tree</button>
     </div>
   </div>

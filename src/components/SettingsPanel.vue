@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useTreeStore } from '@/stores/tree';
 import { useEditorStore } from '@/stores/editor';
@@ -31,15 +31,15 @@ interface SliderDef {
 }
 
 const leafSliders: SliderDef[] = [
-  { key: 'leaf', label: 'Size (m)', min: 0.04, max: 0.4, step: 0.01 },
+  { key: 'leaf', label: 'Size (m)', min: 0.01, max: 0.4, step: 0.005 },
   { key: 'dens', label: 'Density', min: 0, max: 60, step: 1 },
   { key: 'tilt', label: 'Random tilt °', min: 0, max: 90, step: 1 },
   { key: 'roll', label: 'Random roll °', min: 0, max: 180, step: 5 },
   { key: 'nSoft', label: 'Normal softening', min: 0, max: 1, step: 0.05 },
-  { key: 'leafR', label: 'Branchlet wood radius', min: 0.01, max: 0.08, step: 0.001 },
+  { key: 'leafR', label: 'Branchlet wood radius', min: 0.002, max: 0.08, step: 0.001 },
 ];
 const woodSliders: SliderDef[] = [
-  { key: 'tex', label: 'Texture tile (m)', min: 0.2, max: 3, step: 0.05 },
+  { key: 'tex', label: 'Texture tile (m)', min: 0.05, max: 3, step: 0.05 },
   { key: 'blend', label: 'Bark→branch radius', min: 0.02, max: 0.2, step: 0.005 },
   { key: 'jb', label: 'Joint blend length (m)', min: 0, max: 1, step: 0.05 },
   { key: 'collar', label: 'Joint collar', min: 0, max: 1, step: 0.05 },
@@ -57,9 +57,6 @@ const shapeSel = computed<LineShape>({
   get: () => (tree.current ? tree.current.shape : 'auto'),
   set: (v) => emits('shape', v),
 });
-
-const capc = ref(false);
-const capn = ref(10000);
 
 const selInfo = computed(() => {
   const l = tree.current;
@@ -83,7 +80,7 @@ const onGhost = (e: Event): void => {
   settings.ghost = (e.target as HTMLInputElement).checked ? 1 : 0;
   tree.dirty = true;
 };
-type NumKey = 'whorlN' | 'countN' | 'countDot' | 'scFrom' | 'scTo' | 'pitchFrom' | 'pitchTo' | 'droopFrom' | 'droopTo' | 'hostDMin' | 'hostDMax' | 'hostLine';
+type NumKey = 'whorlN' | 'scFrom' | 'scTo' | 'pitchFrom' | 'pitchTo' | 'droopFrom' | 'droopTo' | 'hostDMin' | 'hostDMax' | 'hostLine';
 const setNum = (key: NumKey, label: string, e: Event): void => {
   const v = +((e.target as HTMLInputElement).value);
   if (Number.isNaN(v)) return;
@@ -118,7 +115,7 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
     <div class="sec">
       <h4>Stats</h4>
       <div style="font-size:13px">{{ props.tris }}</div>
-      <label class="row"><input v-model="capc" @change="onCapChange" type="checkbox" id="capc"> Cap at <input v-model.number="capn" @input="onCapN" type="number" id="capn" min="500" step="500"></label>
+      <label class="row"><input :checked="!!settings.cap" @change="onCapChange" type="checkbox" id="capc"> Cap at <input :value="settings.capN" @input="onCapN" type="number" id="capn" min="500" step="500"></label>
     </div>
     <div class="sec">
       <h4>Selected line</h4>
@@ -127,7 +124,7 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
         <option>auto</option><option>tube</option><option>plane</option><option>fruit</option>
       </select>
       <div class="r">Dot radius<b id="rv">{{ selInfo.radius ? selInfo.radius.toFixed(3) : '–' }}</b></div>
-      <input type="range" id="rr" min="0.004" max="0.4" step="0.002" :value="selInfo.radius ?? 0.05" @input="emits('radius', +($event.target as HTMLInputElement).value)">
+      <input type="range" id="rr" min="0.001" max="0.4" step="0.001" :value="selInfo.radius ?? 0.05" @input="emits('radius', +($event.target as HTMLInputElement).value)">
       <button class="full" id="dl" @click="emits('delete-line')">Delete line</button>
     </div>
     <div class="sec">
@@ -146,20 +143,21 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
         <option value="random">random</option><option value="golden">golden angle</option><option value="whorl">whorl</option>
       </select>
       <label v-if="S.azMode === 'whorl'" class="row">Per ring <input type="number" min="1" max="24" step="1" :value="S.whorlN" @input="setNum('whorlN', 'Whorl count', $event)"></label>
-      <div class="r">Count at a dot</div>
-      <label class="row">N <input type="number" min="0" max="200" step="1" :value="S.countN" @input="setNum('countN', 'Count at dot', $event)"> dot <input type="number" min="-1" step="1" :value="S.countDot" title="-1 = last (top) dot" @input="setNum('countDot', 'Count dot', $event)"></label>
-      <div class="note" style="margin-top:0">dot −1 = top. Counted on every host line below.</div>
-      <div class="r">Ramp first → last</div>
-      <label class="row">Scale × <input type="number" min="0.1" max="4" step="0.1" :value="S.scFrom" @input="setNum('scFrom', 'Ramp scale', $event)"> → <input type="number" min="0.1" max="4" step="0.1" :value="S.scTo" @input="setNum('scTo', 'Ramp scale', $event)"></label>
-      <label class="row">Pitch ° <input type="number" min="-90" max="90" step="5" :value="S.pitchFrom" @input="setNum('pitchFrom', 'Ramp pitch', $event)"> → <input type="number" min="-90" max="90" step="5" :value="S.pitchTo" @input="setNum('pitchTo', 'Ramp pitch', $event)"></label>
-      <label class="row">Droop ° (tilt) <input type="number" min="0" max="150" step="5" :value="S.droopFrom" @input="setNum('droopFrom', 'Ramp droop', $event)"> → <input type="number" min="0" max="150" step="5" :value="S.droopTo" @input="setNum('droopTo', 'Ramp droop', $event)"></label>
-      <div class="note" style="margin-top:0">Pitch turns the branchlet from sideways (0) toward the host's tip direction (90). Droop bends it toward the ground.</div>
+      <div class="r" style="margin-top:8px">Ramp, first → last branchlet</div>
+      <div class="r">Scale ×</div>
+      <div class="rng"><input type="number" min="0.1" max="4" step="0.1" :value="S.scFrom" @input="setNum('scFrom', 'Ramp scale', $event)"><span>→</span><input type="number" min="0.1" max="4" step="0.1" :value="S.scTo" @input="setNum('scTo', 'Ramp scale', $event)"></div>
+      <div class="r">Pitch °</div>
+      <div class="rng"><input type="number" min="-90" max="90" step="5" :value="S.pitchFrom" @input="setNum('pitchFrom', 'Ramp pitch', $event)"><span>→</span><input type="number" min="-90" max="90" step="5" :value="S.pitchTo" @input="setNum('pitchTo', 'Ramp pitch', $event)"></div>
+      <div class="r">Droop °</div>
+      <div class="rng"><input type="number" min="0" max="150" step="5" :value="S.droopFrom" @input="setNum('droopFrom', 'Ramp droop', $event)"><span>→</span><input type="number" min="0" max="150" step="5" :value="S.droopTo" @input="setNum('droopTo', 'Ramp droop', $event)"></div>
       <div class="r">Host</div>
       <select :value="S.hostMode" @change="setSel('hostMode', 'Host filter', $event)">
         <option value="all">all lines</option><option value="tips">tips only</option><option value="depth">depth range</option><option value="line">specific line</option>
       </select>
-      <label v-if="S.hostMode === 'depth'" class="row">Depth <input type="number" min="0" max="20" step="1" :value="S.hostDMin" @input="setNum('hostDMin', 'Host depth', $event)"> – <input type="number" min="0" max="20" step="1" :value="S.hostDMax" @input="setNum('hostDMax', 'Host depth', $event)"></label>
-      <div v-if="S.hostMode === 'depth'" class="note" style="margin-top:0">trunk = 0, its branches = 1, …</div>
+      <template v-if="S.hostMode === 'depth'">
+        <div class="r">Depth (trunk = 0)</div>
+        <div class="rng"><input type="number" min="0" max="20" step="1" :value="S.hostDMin" @input="setNum('hostDMin', 'Host depth', $event)"><span>–</span><input type="number" min="0" max="20" step="1" :value="S.hostDMax" @input="setNum('hostDMax', 'Host depth', $event)"></div>
+      </template>
       <label v-if="S.hostMode === 'line'" class="row">Line id <input type="number" min="0" step="1" :value="S.hostLine" @input="setNum('hostLine', 'Host line', $event)"></label>
       <button v-if="S.hostMode === 'line'" class="full" :disabled="!selInfo.has" @click="useSelectedLine">Use selected line</button>
     </div>

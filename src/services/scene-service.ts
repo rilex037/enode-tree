@@ -44,6 +44,10 @@ export class SceneService {
   readonly woodMat: THREE.ShaderMaterial;
   readonly fruitMat: THREE.ShaderMaterial;
   tree = new THREE.Group();
+  /** tree size in metres: height from the pivot (trunk base) to the highest point, and the wider of the X / Z extents */
+  dims = { h: 0, w: 0 };
+  /** export / measuring pivot: the base of the trunk, on the ground. Set by the app. */
+  pivot: () => THREE.Vector3 = () => new V3();
   G: BuiltMeshes | null = null;
   tris = 0;
 
@@ -127,7 +131,14 @@ export class SceneService {
       m.uniforms.uS.value = 1 / S.tex;
       m.uniforms.uBN.value = S.bn;
     });
+    this.measure();
     return this.tris;
+  }
+
+  private measure(): void {
+    const box = new THREE.Box3().setFromObject(this.tree);
+    if (box.isEmpty()) { this.dims = { h: 0, w: 0 }; return; }
+    this.dims = { h: Math.max(0, box.max.y - this.pivot().y), w: Math.max(box.max.x - box.min.x, box.max.z - box.min.z) };
   }
 
   resize(): void {

@@ -70,7 +70,7 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
       doc.push('Draw');
       const p = l.pts[tree.selectedPt];
       if (tree.selectedPt === l.pts.length - 1 && !shift) {
-        l.pts.push(npt(p, wh, wy, v, Math.max(0.005, p.r * (l.parent ? 0.72 : 0.88))));
+        l.pts.push(npt(p, wh, wy, v, Math.max(0.002, p.r * (l.parent ? 0.72 : 0.88))));
         tree.selectedPt++;
       } else {
         const c = tree.mkLine(l.id, tree.selectedPt, [{ x: p.x, y: p.y, z: p.z || 0, r: p.r * 0.6 }, npt(p, wh, wy, v, p.r * 0.43)]);

@@ -15,7 +15,7 @@ interface Snapshot {
   selPt: number;
   S: TreeSettings;
   lsel: number;
-  LT: Array<{ u: number; ax: number; ay: number; rot: number; sc: number; f?: number }>;
+  LT: Array<{ u: number; ax: number; ay: number; rot: number; sc: number; f?: number; p?: number }>;
   tx: Record<TexKey, string>;
 }
 
@@ -47,7 +47,7 @@ export class DocumentService {
       selPt: this.tree.selectedPt,
       S: { ...this.settings.$state } as TreeSettings,
       lsel: this.leaf.selected,
-      LT: this.leaf.list.map((t) => ({ u: t.uid, ax: t.ax, ay: t.ay, rot: t.rot, sc: t.sc, f: t.fold })),
+      LT: this.leaf.list.map((t) => ({ u: t.uid, ax: t.ax, ay: t.ay, rot: t.rot, sc: t.sc, f: t.fold, p: t.pinch })),
       tx: this.texUuid(),
     };
     return JSON.stringify(o);
@@ -67,6 +67,7 @@ export class DocumentService {
       t.rot = q.rot;
       t.sc = q.sc;
       t.fold = q.f || 0;
+      t.pinch = q.p || 0;
       return t;
     });
     this.leaf.list = restored;
@@ -98,6 +99,7 @@ export class DocumentService {
         rot: t.rot,
         sc: t.sc,
         fold: t.fold || 0,
+        pinch: t.pinch || 0,
       })),
     };
   }
