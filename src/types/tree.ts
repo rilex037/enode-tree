@@ -52,6 +52,8 @@ export interface TreeSettings {
   scTo: number;
   pitchFrom: number;
   pitchTo: number;
+  /** 0 = raw card normals, 1 = fully softened crown normals */
+  nSoft: number;
   droopFrom: number;
   droopTo: number;
   /** which lines may carry branchlets */

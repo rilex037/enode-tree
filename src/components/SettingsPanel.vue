@@ -23,7 +23,7 @@ const editor = useEditorStore();
 
 /** the original's sl(): value label + range; oninput = touch('S.'+k) -> S[k]=v -> dirty=1 (full deterministic rebuild) */
 interface SliderDef {
-  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'vary';
+  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'nSoft' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'vary';
   label: string;
   min: number;
   max: number;
@@ -35,6 +35,7 @@ const leafSliders: SliderDef[] = [
   { key: 'dens', label: 'Density', min: 0, max: 60, step: 1 },
   { key: 'tilt', label: 'Random tilt °', min: 0, max: 90, step: 1 },
   { key: 'roll', label: 'Random roll °', min: 0, max: 180, step: 5 },
+  { key: 'nSoft', label: 'Normal softening', min: 0, max: 1, step: 0.05 },
   { key: 'leafR', label: 'Branchlet wood radius', min: 0.01, max: 0.08, step: 0.001 },
 ];
 const woodSliders: SliderDef[] = [

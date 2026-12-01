@@ -610,6 +610,11 @@ export class GeometryService {
     const lr = (a: number, b: number, u: number): number => a + (b - a) * u;
     const keep = leaves.length > max ? max / leaves.length : 1;
     this.lastTrim = keep < 1;
+    /* crown centre, for the softened (volume) normals */
+    const cen = new V3();
+    for (const o of leaves) cen.add(o.p);
+    if (leaves.length) cen.divideScalar(leaves.length);
+    const soft = clamp(S.nSoft ?? 0.6, 0, 1);
 
     /* leaf = textured quad pivoting on its anchor; grows along the parent surface normal, then random tilt + roll */
     for (const o of leaves) {
@@ -643,7 +648,10 @@ export class GeometryService {
       if (f.lengthSq() < 1e-6) f.crossVectors(d, t2);
       f.normalize();
       const ro = (S.roll * Math.PI / 180) * (R() * 2 - 1) + t.rot * Math.PI / 180;
-      f.multiplyScalar(Math.cos(ro)).addScaledVector(new V3().crossVectors(d, f), Math.sin(ro)).normalize();
+      /* twist the card about its growth axis d. The cross product must be taken BEFORE f is scaled:
+         scaling f first made the sin term shrink by cos, so the twist saturated at 45° and flipped at ±90°. */
+      const fd = new V3().crossVectors(d, f);
+      f.multiplyScalar(Math.cos(ro)).addScaledVector(fd, Math.sin(ro)).normalize();
       const sd = new V3().crossVectors(f, d).normalize();
       const sz = S.leaf * t.sc * (0.7 + R() * 0.6) * lr(S.scFrom, S.scTo, ru);
       const W = (sz * t.img.width) / t.img.height;
@@ -651,6 +659,13 @@ export class GeometryService {
       const mirror = R() < 0.5;
       if (mirror) { const q = u0; u0 = -u1; u1 = -q; }
       const v0 = -t.ay * sz, v1 = (1 - t.ay) * sz;
+      /* softened normal: card normal blended toward "outward from the crown axis + a bit up".
+         The card's front (winding + normal) is the side that faces outward, so the blend never cancels. */
+      const ns = new V3(o.p.x - cen.x, 0, o.p.z - cen.z);
+      if (ns.lengthSq() < 1e-8) ns.set(o.n.x, 0, o.n.z);
+      if (ns.lengthSq() < 1e-8) ns.set(0, 1, 0); else { ns.normalize(); ns.y = 0.4; ns.normalize(); }
+      const fr = f.dot(ns) < 0 ? -1 : 1;
+      const sn = (v: THREE.Vector3): THREE.Vector3 => v.clone().multiplyScalar(fr).lerp(ns, soft).normalize();
       const b0 = g.p.length / 3;
       const cc = col[0].clone().lerp(col[1], R()).multiplyScalar(0.85 + R() * 0.3);
       const sh = [0.6, 1, 1, 1.15];
@@ -662,31 +677,36 @@ export class GeometryService {
         const uc = (0.5 - (mirror ? 1 - t.ax : t.ax)) * W;
         const vs = [v0, v1];
         const shF = [[0.6, 0.875, 1.15], [1, 1, 1]];
-        const nl = f.clone().multiplyScalar(cf).addScaledVector(sd, sf), nr = f.clone().multiplyScalar(cf).addScaledVector(sd, -sf);
+        const nl = sn(f.clone().multiplyScalar(cf).addScaledVector(sd, sf)), nr = sn(f.clone().multiplyScalar(cf).addScaledVector(sd, -sf)), nc = sn(f);
         for (let r = 0; r < 2; r++) {
           for (let c = 0; c < 3; c++) {
             const hh = (c - 1) * 0.5 * W;
             const u = uc + hh * cf, z = Math.abs(hh) * sf;
             g.p.push(px + sd.x * u + d.x * vs[r] + f.x * z, py + sd.y * u + d.y * vs[r] + f.y * z, pz + sd.z * u + d.z * vs[r] + f.z * z);
-            const nn = c === 0 ? nl : c === 2 ? nr : f;
+            const nn = c === 0 ? nl : c === 2 ? nr : nc;
             g.n.push(nn.x, nn.y, nn.z);
             const s = shF[r][c];
             g.c.push(cc.r * s, cc.g * s, cc.b * s);
             g.lp.push(0, 0, 0); g.ln.push(0, 0, 1); g.b.push(0, 0, 0);
-            g.uv.push(c * 0.5, r);
+            g.uv.push(mirror ? 1 - c * 0.5 : c * 0.5, r);
           }
         }
-        for (const i of [0, 1]) g.i.push(b0 + i, b0 + i + 1, b0 + i + 3, b0 + i + 1, b0 + i + 4, b0 + i + 3);
+        /* (0,1,3) winds toward -f, so the front-facing side (fr = +1) needs the reversed order */
+        for (const i of [0, 1]) {
+          const a = b0 + i, b = b0 + i + 1, c2 = b0 + i + 3, d2 = b0 + i + 4;
+          if (fr > 0) g.i.push(a, c2, b, b, c2, d2); else g.i.push(a, b, c2, b, d2, c2);
+        }
         continue;
       }
+      const nf = sn(f);
       [[u0, v0, 0, 0], [u0, v1, 0, 1], [u1, v1, 1, 1], [u1, v0, 1, 0]].forEach((q, k) => {
         g.p.push(px + sd.x * q[0] + d.x * q[1], py + sd.y * q[0] + d.y * q[1], pz + sd.z * q[0] + d.z * q[1]);
-        g.n.push(f.x, f.y, f.z);
+        g.n.push(nf.x, nf.y, nf.z);
         g.c.push(cc.r * sh[k], cc.g * sh[k], cc.b * sh[k]);
         g.lp.push(0, 0, 0); g.ln.push(0, 0, 1); g.b.push(0, 0, 0);
         g.uv.push(q[2], q[3]);
       });
-      g.i.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      if (fr > 0) g.i.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3); else g.i.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
     }
     return { A, B, D, F: Fg, C };
   }

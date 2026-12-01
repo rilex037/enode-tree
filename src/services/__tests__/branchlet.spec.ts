@@ -54,3 +54,39 @@ describe('branchlets', () => {
     expect(b.C[0].p.length).toBe(0);
   });
 });
+
+describe('branchlet orientation + normals', () => {
+  const tri = (b: ReturnType<typeof run>, k: number) => {
+    const g = b.C[0], P = (i: number) => [g.p[3 * i], g.p[3 * i + 1], g.p[3 * i + 2]];
+    const [a, b2, c] = [g.i[3 * k], g.i[3 * k + 1], g.i[3 * k + 2]].map(P);
+    const u = [b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const n = [g.n[3 * g.i[3 * k]], g.n[3 * g.i[3 * k] + 1], g.n[3 * g.i[3 * k] + 2]];
+    return w[0] * n[0] + w[1] * n[1] + w[2] * n[2];
+  };
+  for (const fold of [0, 40, -40]) {
+    it(`winding agrees with stored normal (fold ${fold})`, () => {
+      const lt = def(); lt.fold = fold;
+      const b = run({ dens: 0, countN: 20 }, lt);
+      for (let k = 0; k < b.C[0].i.length / 3; k++) expect(tri(b, k)).toBeGreaterThan(0);
+    });
+  }
+  it('rotate twists the card by exactly the slider angle, no saturation or flip at +-90', () => {
+    const normal = (rot: number) => {
+      const lt = def(); lt.rot = rot;
+      const g = run({ dens: 0, countN: 1, tilt: 0, roll: 0, nSoft: 0 }, lt).C[0];
+      const f = [g.n[0], g.n[1], g.n[2]], a = [g.p[0], g.p[1], g.p[2]], t = [g.p[3], g.p[4], g.p[5]];
+      const d = [t[0] - a[0], t[1] - a[1], t[2] - a[2]], l = Math.hypot(...d);
+      return { f, d: d.map((x) => x / l) };
+    };
+    const n0 = normal(0);
+    const twist = (rot: number) => {
+      const { f } = normal(rot), a = n0.f, d = n0.d;
+      const c = [a[1] * f[2] - a[2] * f[1], a[2] * f[0] - a[0] * f[2], a[0] * f[1] - a[1] * f[0]];
+      return Math.atan2(c[0] * d[0] + c[1] * d[1] + c[2] * d[2], a[0] * f[0] + a[1] * f[1] + a[2] * f[2]) * 180 / Math.PI;
+    };
+    /* the stored normal is oriented outward, so it may be negated: compare the card plane (mod 180) */
+    const wrap = (x: number) => ((x % 180) + 270) % 180 - 90;
+    for (const r of [-30, -60, -89, -90, -91, -120, 45, 90, 135]) expect(wrap(twist(r) - r)).toBeCloseTo(0, 0);
+  });
+});

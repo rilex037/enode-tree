@@ -26,6 +26,7 @@ export const defaultSettings = (): TreeSettings => ({
   scTo: 1,
   pitchFrom: 0,
   pitchTo: 0,
+  nSoft: 0.6,
   droopFrom: 0,
   droopTo: 0,
   hostMode: 'all',
