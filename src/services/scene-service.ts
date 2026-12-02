@@ -1,30 +1,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from '@/utils/orbit-controls';
+import { WOOD_SHADER, WOOD_NORMAL } from '@/services/wood-shader';
 import type { GeoBucket, UvIsland } from '@/services/geometry-service';
 import type { TreeSettings, LeafTextureDef, TexKey } from '@/types/tree';
 
 const V3 = THREE.Vector3;
 
-/* the wood albedo: ONE chunk shared by the live shader and the baker, so what you see is what gets baked.
-   lp/ln = flow-aligned triplanar frame of this branch; lp2/ln2 = the same point seen in the PARENT's frame;
-   b.x = bark->branch mask, b.y = sawn end, b.z = weight of the parent frame. */
-const WOOD = `uniform sampler2D tB,tR,tC;uniform float uS,uBN;
-vec3 tri(sampler2D t,vec3 p,vec3 w){return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xy).rgb*w.z+texture2D(t,p.xz).rgb*w.y;}
-void tw(vec3 lp,vec3 ln,out vec3 bk,out vec3 br){vec3 w=pow(abs(ln),vec3(4.));w/=w.x+w.y+w.z+1e-4;vec3 p=lp*uS;bk=pow(tri(tB,p,w),vec3(2.2));br=pow(tri(tR,p*1.7,w),vec3(2.2));}
-vec3 wood(vec3 lp,vec3 ln,vec3 lp2,vec3 ln2,vec3 b){
- vec3 b1,r1,b2,r2;tw(lp,ln,b1,r1);tw(lp2,ln2,b2,r2);
- vec3 bk=mix(b1,b2,b.z),rr=mix(r1,r2,b.z);
- float m=smoothstep(.35,.65,b.x+(dot(bk,vec3(.333))-dot(rr,vec3(.333)))*uBN);
- vec3 a=mix(bk,rr,m);
- return mix(a,pow(texture2D(tC,.5+lp.xz*(1./.14)).rgb,vec3(2.2)),b.y);}`;
+const VS = `attribute vec3 aLP,aLN,aLP2,aLN2,aB,color;varying vec3 vLP,vLN,vLP2,vLN2,vB,vN,vC,vWP;varying vec2 vUv;
+void main(){vLP=aLP;vLN=aLN;vLP2=aLP2;vLN2=aLN2;vB=aB;vC=color;vUv=uv;vN=normalize(mat3(modelMatrix)*normal);vWP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
 
-const VS = `attribute vec3 aLP,aLN,aLP2,aLN2,aB,color;varying vec3 vLP,vLN,vLP2,vLN2,vB,vN,vC;varying vec2 vUv;
-void main(){vLP=aLP;vLN=aLN;vLP2=aLP2;vLN2=aLN2;vB=aB;vC=color;vUv=uv;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
-
-const FS = `${WOOD}uniform sampler2D tL;uniform vec3 uL;uniform float uLeaf;varying vec3 vLP,vLN,vLP2,vLN2,vB,vN,vC;varying vec2 vUv;
+const FS = `${WOOD_SHADER}${WOOD_NORMAL}uniform sampler2D tL;uniform vec3 uL;uniform float uLeaf;varying vec3 vLP,vLN,vLP2,vLN2,vB,vN,vC;varying vec2 vUv;
 void main(){vec3 n=normalize(vN),a=vC;
  if(uLeaf>.5){vec4 t=texture2D(tL,vUv);if(uLeaf<1.5&&t.a<.5)discard;a*=pow(t.rgb,vec3(2.2));if(!gl_FrontFacing)n=-n;}
- else a=wood(vLP,vLN,vLP2,vLN2,vB);
+ else{a=wood(vLP,vLN,vLP2,vLN2,vB);if(uNM>.001)n=woodN(vLP,vLN,vLP2,vLN2,vB,n,vWP);}
  float d=max(dot(n,uL),0.);vec3 c=a*(d*vec3(1.,.9,.75)*2.+mix(vec3(.12,.1,.08),vec3(.35,.45,.6),n.y*.5+.5));
  if(uLeaf>.5&&uLeaf<1.5)c+=a*max(-dot(n,uL),0.)*.45;
  c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}`;
@@ -78,6 +66,7 @@ export class SceneService {
     return new THREE.ShaderMaterial({
       vertexShader: VS,
       fragmentShader: FS,
+      extensions: { derivatives: true },
       side: lf ? THREE.DoubleSide : THREE.FrontSide,
       uniforms: {
         uL: { value: LD },
@@ -86,6 +75,9 @@ export class SceneService {
         tB: { value: this.tex.b },
         tR: { value: this.tex.r },
         tC: { value: this.tex.c },
+        tNB: { value: this.tex.bN },
+        tNR: { value: this.tex.rN },
+        uNM: { value: 0 },
         tL: { value: tL || null },
         uLeaf: { value: lf },
       },
@@ -127,9 +119,11 @@ export class SceneService {
       if (g.i.length) this.tree.add(new THREE.Mesh(this.geo(g, true), leafMats[k]));
     });
     this.tris = (A.i.length + B.i.length + D.i.length + F.i.length + C.reduce((a, g) => a + g.i.length, 0)) / 3;
+    const hasNormal = !((this.tex.bN as { flat?: boolean }).flat && (this.tex.rN as { flat?: boolean }).flat);
     this.allMaterials().forEach((m) => {
       m.uniforms.uS.value = 1 / S.tex;
       m.uniforms.uBN.value = S.bn;
+      m.uniforms.uNM.value = hasNormal ? S.nm : 0;
     });
     this.measure();
     return this.tris;

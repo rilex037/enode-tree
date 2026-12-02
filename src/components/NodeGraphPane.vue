@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useEditorStore } from '@/stores/editor';
 import { useTreeStore } from '@/stores/tree';
 import { parseNodes, serializeNodes } from '@/services/node-text-service';
+import DotRadius from '@/components/DotRadius.vue';
 import type { useAppDocument } from '@/composables/use-app-document';
 
 const props = defineProps<{ doc: ReturnType<typeof useAppDocument> }>();
@@ -92,6 +93,7 @@ const toggleSide = (): void => { editor.sideVisible = !editor.sideVisible; };
       <div id="ed">
         <span class="tag" id="edtag">{{ editor.mode === 'leaf' ? 'BRANCHLET' : 'FRONT' }}</span>
         <canvas id="c2" ref="c2"></canvas>
+        <dot-radius v-if="editor.mode === 'tree'" :touch="doc.touch" />
       </div>
       <div id="sd">
         <span class="tag">SIDE · right = toward camera</span>

@@ -19,6 +19,7 @@ const emits = defineEmits<{
         <tr><td>Del / Backspace</td><td>Delete dot or line</td></tr>
         <tr><td>Esc / Enter / right-click</td><td>Stop drawing, deselect</td></tr>
         <tr><td>Wheel · middle-drag · Space-drag</td><td>Zoom / pan the front view</td></tr>
+        <tr><td>R + wheel</td><td>Radius of the selected dot (or the slider at the left of the front view)</td></tr>
         <tr><td>Ctrl+Z · Ctrl+Shift+Z / Ctrl+Y</td><td>Undo / redo (everything, incl. sliders and branchlet setup)</td></tr>
         <tr><td>Nodes → Text</td><td>The whole graph as plain text: copy it, edit it, paste it back. <code>@id [&lt;parent@dot] [k=0.6] [tube|plane|fruit]</code> then one dot per row <code>x y z r</code> (y up, z toward the camera). Rows may stop early (<code>x y</code> or <code>x y z</code>), commas and indentation don't matter, <code>#</code> starts a comment. A bound branch (<code>&lt;parent@dot</code>) is moved so its first dot sits on the parent, so type its shape relative to that start. Valid text applies live (one undo step per burst of typing); a mistake is shown with its line number and nothing changes.</td></tr>
         <tr><td>Ctrl+S · Ctrl+O · Ctrl+E</td><td>Save project · open project · export GLB</td></tr>

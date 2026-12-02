@@ -195,6 +195,14 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
     cv.addEventListener('pointerleave', () => { v.m = { x: 0, y: 0 }; });
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
+      /* R + wheel: radius of the selected dot instead of zoom */
+      const sl = tree.current;
+      if (editor.rDown && editor.mode === 'tree' && sl && tree.selectedPt >= 0) {
+        doc.touch('rr' + tree.selected + ':' + tree.selectedPt, 'Dot radius');
+        tree.setR(sl, tree.selectedPt, sl.pts[tree.selectedPt].r * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
+        tree.dirty = true;
+        return;
+      }
       const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       const [px, py] = pos(e);
       if (editor.mode === 'leaf') {

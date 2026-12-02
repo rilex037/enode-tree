@@ -8,7 +8,8 @@ import { DocumentService } from '@/services/document-service';
 import { TextureService } from '@/services/texture-service';
 import { leafProc } from '@/services/texture-service';
 import * as THREE from 'three';
-import type { TexKey, LeafTextureDef, ProjectFile } from '@/types/tree';
+import { TEX_KEYS, type TexKey, type LeafTextureDef, type ProjectFile } from '@/types/tree';
+import { loadImage } from '@/services/texture-loader';
 
 /**
  * The document composable: owns the DocumentService (snapshots), wires undo/redo
@@ -25,12 +26,8 @@ export const useAppDocument = () => {
   const textureService = new TextureService();
   textureStore.init(textureService);
 
-  const texUuid = (): Record<TexKey, string> => ({
-    b: textureStore.tex.b.uuid,
-    r: textureStore.tex.r.uuid,
-    c: textureStore.tex.c.uuid,
-    f: textureStore.tex.f.uuid,
-  });
+  const texUuid = (): Record<TexKey, string> =>
+    Object.fromEntries(TEX_KEYS.map((k) => [k, textureStore.tex[k].uuid])) as Record<TexKey, string>;
   /** the app component plugs in the function that also repoints the scene's uniforms */
   const hooks: { applyTex: ((k: TexKey, t: THREE.Texture) => void) | null } = { applyTex: null };
   const restoreTex = (k: TexKey, uuid: string): void => {
@@ -77,9 +74,9 @@ export const useAppDocument = () => {
   };
 
   const saveProj = (): void => {
-    const texSrc: Record<TexKey, string | undefined> = { b: undefined, r: undefined, c: undefined, f: undefined };
+    const texSrc = Object.fromEntries(TEX_KEYS.map((k) => [k, undefined])) as Record<TexKey, string | undefined>;
     /* only textures the user loaded carry their source; the procedural defaults are rebuilt on open */
-    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) texSrc[k] = (textureStore.tex[k] as unknown as { src?: string }).src;
+    for (const k of TEX_KEYS) texSrc[k] = (textureStore.tex[k] as unknown as { src?: string }).src;
     const o: ProjectFile = doc.toProjectFile(texSrc);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: 'application/json' }));
@@ -92,16 +89,10 @@ export const useAppDocument = () => {
     const txt = await file.text();
     const o = JSON.parse(txt) as ProjectFile;
     if (o.app !== 'enode-tree') throw new Error('not an Enode Tree project');
-    const ld = (u: string): Promise<HTMLImageElement> =>
-      new Promise((ok, no) => {
-        const im = new Image();
-        im.onload = () => ok(im);
-        im.onerror = () => no(new Error('image failed to load'));
-        im.src = u;
-      });
+    const ld = loadImage;
     const lts = await Promise.all((o.LT || []).map((q) => ld(q.url)));
     const txs: Partial<Record<TexKey, HTMLImageElement>> = {};
-    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) {
+    for (const k of TEX_KEYS) {
       if (o.tex && o.tex[k]) txs[k] = await ld(o.tex[k]!);
     }
     push('Open project');
@@ -116,26 +107,26 @@ export const useAppDocument = () => {
       });
       leafStore.selected = 0;
     }
-    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) {
+    for (const k of TEX_KEYS) {
       if (txs[k]) {
         const t = mkWoodTexOf(k, txs[k]!);
         (t as unknown as { src?: string }).src = o.tex[k];
         applyTex(k, t);
-      } else applyTex(k, textureService.defaultTex[k]);   /* not in the file: back to the procedural default */
+      } else applyTex(k, textureService.defaultTex[k]);   /* not in the file: back to the default */
     }
     editor.leaf.init = 0;
     rebuildLeafPanel();
   };
 
-  const defaultLeafTextures = (mkMat: (t: THREE.Texture) => THREE.ShaderMaterial, mkTexOf: (img: HTMLCanvasElement) => THREE.Texture): void => {
-    const mk = (img: HTMLCanvasElement, name: string): LeafTextureDef => {
+  /** default branchlets: the images from public/textures when they loaded, else the procedural ones */
+  const defaultLeafTextures = (mkMat: (t: THREE.Texture) => THREE.ShaderMaterial, mkTexOf: (img: HTMLCanvasElement | HTMLImageElement) => THREE.Texture, loaded: Array<{ name: string; img: HTMLImageElement }> = []): void => {
+    const mk = (img: HTMLCanvasElement | HTMLImageElement, name: string): LeafTextureDef => {
       const tex = mkTexOf(img);
       return mkLeafTexture(img, name, tex, mkMat(tex));
     };
-    leafStore.list = [
-      mk(leafProc('#a6d65a', '#3f6a1f', 76), 'Leaf A'),
-      mk(leafProc('#c9dc6a', '#6a8f2a', 100), 'Leaf B'),
-    ];
+    leafStore.list = loaded.length
+      ? loaded.map((l) => mk(l.img, l.name))
+      : [mk(leafProc('#a6d65a', '#3f6a1f', 76), 'Leaf A'), mk(leafProc('#c9dc6a', '#6a8f2a', 100), 'Leaf B')];
     leafStore.selected = 0;
   };
 

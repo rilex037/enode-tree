@@ -17,6 +17,7 @@ import { GeometryService } from '@/services/geometry-service';
 import { SampleTreeService } from '@/services/sample-tree-service';
 import { BakeService, GlbExportService } from '@/services/bake-service';
 import { WOOD_SHADER } from '@/services/wood-shader';
+import { loadDefaultAssets, readImageFile } from '@/services/texture-loader';
 import AppMenuBar from '@/components/AppMenuBar.vue';
 import SettingsPanel from '@/components/SettingsPanel.vue';
 import LeafTexturePanel from '@/components/LeafTexturePanel.vue';
@@ -25,7 +26,7 @@ import ExportDialog from '@/components/ExportDialog.vue';
 import DimensionHud from '@/components/DimensionHud.vue';
 import HelpDialog from '@/components/HelpDialog.vue';
 import * as THREE from 'three';
-import type { ExportOptions, TexKey } from '@/types/tree';
+import { TEX_KEYS, type ExportOptions, type TexKey } from '@/types/tree';
 
 const tree = useTreeStore();
 const settings = useSettingsStore();
@@ -108,6 +109,9 @@ const menus = computed<MenuDef[]>(() => ([
     { label: 'Cut-end texture…', action: () => pickTex('c') },
     { label: 'Fruit texture…', action: () => pickTex('f') },
     0,
+    { label: 'Bark normal map…', action: () => pickTex('bN') },
+    { label: 'Branch normal map…', action: () => pickTex('rN') },
+    0,
     { label: 'Reset to default textures', action: resetTex },
   ]],
   ['Help', [
@@ -146,7 +150,7 @@ const setTex = (k: TexKey, t: import('three').Texture): void => {
   if (scene) {
     if (k === 'f') scene.fruitMat.uniforms.tL.value = t;
     else {
-      const u = { b: 'tB', r: 'tR', c: 'tC' }[k];
+      const u = { b: 'tB', r: 'tR', c: 'tC', bN: 'tNB', rN: 'tNR' }[k];
       scene.allMaterials().forEach((m) => (m.uniforms[u].value = t));
     }
   }
@@ -156,7 +160,7 @@ const setTex = (k: TexKey, t: import('three').Texture): void => {
 doc.hooks.applyTex = setTex;
 const resetTex = (): void => {
   doc.push('Reset textures');
-  for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) setTex(k, doc.textureService.defaultTex[k]);
+  for (const k of TEX_KEYS) setTex(k, doc.textureService.defaultTex[k]);
 };
 
 const runExport = async (o: ExportOptions): Promise<void> => {
@@ -182,7 +186,14 @@ watch(() => [editor.split, editor.graphMode, editor.sideVisible, editor.mode], a
   editor.leaf.init = 0;
 });
 
-onMounted(() => {
+onMounted(async () => {
+  /* default textures are files in public/textures (see manifest.json); the procedural ones stay as the fallback */
+  const assets = await loadDefaultAssets(import.meta.env.BASE_URL + 'textures/');
+  if (assets) {
+    doc.textureService.applyLoaded(assets.wood);
+    textureStore.syncDefaults(doc.textureService);
+  }
+
   /* services are constructed here: template refs (canvases, #gl) exist only after mount */
   views = new CanvasViewService(
     frontCanvas(),
@@ -233,9 +244,10 @@ onMounted(() => {
   doc.defaultLeafTextures(
     (t) => scene!.woodMat.cloneWithTexture ? (scene!.woodMat.cloneWithTexture(t) as import('three').ShaderMaterial) : mkLeafMat(t),
     (img) => doc.textureService.mkTex(img, true),
+    assets?.leaves,
   );
 
-  new SampleTreeService((p, pt, pts) => tree.mkLine(p, pt, pts), () => tree.clear()).createSample();
+  new SampleTreeService((l, n) => tree.applyLines(l, n)).createSample();
 
   /* keep the renderer sized to its container, like the original ResizeObserver */
   const doSize = (): void => scene?.resize();
@@ -263,35 +275,23 @@ onMounted(() => {
     const k = texTarget;
     (e.target as HTMLInputElement).value = '';
     if (!f) return;
-    const fr = new FileReader();
-    fr.onload = () => {
-      const im = new Image();
-      im.onload = () => {
-        doc.push('Change texture');
-        const t = doc.textureService.mkTK(k, im);
-        (t as { src?: string }).src = fr.result as string;
-        setTex(k, t);
-      };
-      im.src = fr.result as string;
-    };
-    fr.readAsDataURL(f);
+    readImageFile(f).then(({ img, src }) => {
+      doc.push('Change texture');
+      const t = doc.textureService.mkTK(k, img);
+      (t as { src?: string }).src = src;
+      setTex(k, t);
+    }).catch((err) => alert((err as Error).message));
   });
   fileLeaf.value?.addEventListener('change', (e) => {
     const files = Array.from(((e.target as HTMLInputElement).files || []));
     files.forEach((f) => {
-      const fr = new FileReader();
-      fr.onload = () => {
-        const im = new Image();
-        im.onload = () => {
-          doc.push('Add branchlet');
-          const tex = doc.textureService.mkTex(im, true);
-          const def = doc.mkLeafTexture(im, f.name.replace(/\.[^.]+$/, ''), tex, mkLeafMat(tex));
-          leafStore.add(def as never);
-          editor.leaf.init = 0;
-        };
-        im.src = fr.result as string;
-      };
-      fr.readAsDataURL(f);
+      readImageFile(f).then(({ img }) => {
+        doc.push('Add branchlet');
+        const tex = doc.textureService.mkTex(img, true);
+        const def = doc.mkLeafTexture(img, f.name.replace(/\.[^.]+$/, ''), tex, mkLeafMat(tex));
+        leafStore.add(def as never);
+        editor.leaf.init = 0;
+      }).catch((err) => alert((err as Error).message));
     });
     (e.target as HTMLInputElement).value = '';
   });
@@ -354,14 +354,6 @@ const onRemoveLeafTexture = (): void => {
   editor.leaf.init = 0;
   tree.dirty = true;
 };
-const onRadiusSel = (r: number): void => {
-  const l = tree.current;
-  if (l && tree.selectedPt >= 0) {
-    doc.touch('rr' + tree.selected + ':' + tree.selectedPt, 'Dot radius');
-    tree.setR(l, tree.selectedPt, r);
-    tree.dirty = true;
-  }
-};
 const onDeleteLine = (): void => {
   if (tree.selected) {
     doc.push('Delete line');
@@ -389,7 +381,7 @@ const relinkAndRegen = (): void => {
       <span class="tag">3D</span>
       <div id="gl" ref="glEl"></div>
       <dimension-hud v-if="showDims" :h="dims.h" :w="dims.w" />
-      <settings-panel :tris="polys" :touch="doc.touch" @shape="onShapeSel" @radius="onRadiusSel" @delete-line="onDeleteLine" @open-leaf-editor="setMode('leaf')" />
+      <settings-panel :tris="polys" :touch="doc.touch" @shape="onShapeSel" @delete-line="onDeleteLine" @open-leaf-editor="setMode('leaf')" />
       <leaf-texture-panel :touch="onLeafSliderTouch" @add-png="() => fileLeaf?.click()" @remove="onRemoveLeafTexture" @select="onSelectLeafTexture" @back="setMode('tree')" />
     </div>
     <status-bar :hint="hint" :polys="polys" />

@@ -1,5 +1,5 @@
 import { defaultSettings } from '@/stores/settings';
-import type { TreeLine, TreeSettings, LeafTextureDef, TexKey, ProjectFile } from '@/types/tree';
+import { TEX_KEYS, type TreeLine, type TreeSettings, type LeafTextureDef, type TexKey, type ProjectFile } from '@/types/tree';
 import type { useTreeStore } from '@/stores/tree';
 import type { useSettingsStore } from '@/stores/settings';
 import type { useLeafTextureStore } from '@/stores/textures';
@@ -73,7 +73,7 @@ export class DocumentService {
     this.leaf.list = restored;
     this.leaf.selected = Math.max(0, Math.min(o.lsel, restored.length - 1));
     const cur = this.texUuid();
-    for (const k of ['b', 'r', 'c', 'f'] as TexKey[]) {
+    for (const k of TEX_KEYS) {
       if (cur[k] !== o.tx[k]) this.restoreTex(k, o.tx[k]);
     }
     if (this.tree.selected && !this.tree.byId(this.tree.selected)) {

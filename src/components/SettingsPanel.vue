@@ -12,7 +12,6 @@ const props = defineProps<{
 }>();
 const emits = defineEmits<{
   (event: 'shape', shape: LineShape): void;
-  (event: 'radius', r: number): void;
   (event: 'delete-line'): void;
   (event: 'open-leaf-editor'): void;
 }>();
@@ -23,7 +22,7 @@ const editor = useEditorStore();
 
 /** the original's sl(): value label + range; oninput = touch('S.'+k) -> S[k]=v -> dirty=1 (full deterministic rebuild) */
 interface SliderDef {
-  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'nSoft' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'vary';
+  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'nSoft' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'nm' | 'vary';
   label: string;
   min: number;
   max: number;
@@ -44,6 +43,7 @@ const woodSliders: SliderDef[] = [
   { key: 'jb', label: 'Joint blend length (m)', min: 0, max: 1, step: 0.05 },
   { key: 'collar', label: 'Joint collar', min: 0, max: 1, step: 0.05 },
   { key: 'bn', label: 'Blend texture influence', min: 0, max: 1.2, step: 0.05 },
+  { key: 'nm', label: 'Normal map strength', min: 0, max: 2, step: 0.05 },
 ];
 
 const setSlider = (k: SliderDef['key'], label: string, e: Event): void => {
@@ -123,8 +123,6 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
       <select id="ty" v-model="shapeSel" :disabled="!selInfo.has">
         <option>auto</option><option>tube</option><option>plane</option><option>fruit</option>
       </select>
-      <div class="r">Dot radius<b id="rv">{{ selInfo.radius ? selInfo.radius.toFixed(3) : '–' }}</b></div>
-      <input type="range" id="rr" min="0.001" max="0.4" step="0.001" :value="selInfo.radius ?? 0.05" @input="emits('radius', +($event.target as HTMLInputElement).value)">
       <button class="full" id="dl" @click="emits('delete-line')">Delete line</button>
     </div>
     <div class="sec">

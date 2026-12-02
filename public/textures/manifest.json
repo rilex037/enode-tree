@@ -1,0 +1,28 @@
+{
+  "wood": {
+    "b": {
+      "color": "bark.png",
+      "normal": "bark_n.png"
+    },
+    "r": {
+      "color": "branch.png",
+      "normal": "branch_n.png"
+    },
+    "c": {
+      "color": "cut.png"
+    },
+    "f": {
+      "color": "fruit.png"
+    }
+  },
+  "leaves": [
+    {
+      "name": "Leaf A",
+      "file": "leaf_a.png"
+    },
+    {
+      "name": "Leaf B",
+      "file": "leaf_b.png"
+    }
+  ]
+}

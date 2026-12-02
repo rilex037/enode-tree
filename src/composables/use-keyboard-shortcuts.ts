@@ -25,6 +25,7 @@ export const useKeyboardShortcuts = (doc: ReturnType<typeof useAppDocument>, ges
     if ((tg === 'INPUT' || tg === 'SELECT') && !ctl) return;
     if (tg === 'TEXTAREA' && !(ctl && (k === 's' || k === 'o' || k === 'e'))) return;   /* the node text keeps its own keys */
     if (e.code === 'Space') { editor.spaceDown = true; return; }
+    if (k === 'r' && !ctl && !e.altKey) { editor.rDown = true; return; }
     if (k === 'escape' && actions.menusOpen()) { actions.closeMenus(); return; }
     if (actions.dialogOpen()) {
       if (k === 'escape') actions.closeDialogs();
@@ -47,11 +48,13 @@ export const useKeyboardShortcuts = (doc: ReturnType<typeof useAppDocument>, ges
 
   const onKeyUp = (e: KeyboardEvent): void => {
     if (e.code === 'Space') editor.spaceDown = false;
+    if (e.key.toLowerCase() === 'r') editor.rDown = false;
   };
 
   const bind = (): void => {
     addEventListener('keydown', onKeyDown);
     addEventListener('keyup', onKeyUp);
+    addEventListener('blur', () => { editor.spaceDown = false; editor.rDown = false; });
   };
 
   return { bind };

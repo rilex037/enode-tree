@@ -24,6 +24,8 @@ export interface TreeLine {
 export interface TreeSettings {
   /** blend texture influence */
   bn: number;
+  /** normal map strength (0 = off) */
+  nm: number;
   ghost: number | boolean;
   vary: number;
   tex: number;
@@ -65,7 +67,9 @@ export type AzimuthMode = 'random' | 'golden' | 'whorl';
 export type HostMode = 'all' | 'tips' | 'depth' | 'line';
 
 /** Wood texture slots: bark, branch, cut-end, fruit. */
-export type TexKey = 'b' | 'r' | 'c' | 'f';
+/** bN / rN = optional normal maps for bark and branch (a flat 1-pixel normal = off). */
+export type TexKey = 'b' | 'r' | 'c' | 'f' | 'bN' | 'rN';
+export const TEX_KEYS: TexKey[] = ['b', 'r', 'c', 'f', 'bN', 'rN'];
 
 /** A leaf sprite: image + anchor + per-texture transform. */
 export interface LeafTextureDef {

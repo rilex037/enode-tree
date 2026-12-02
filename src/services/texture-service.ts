@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { markRaw } from 'vue';
-import type { TexKey } from '@/types/tree';
+import { TEX_KEYS, type TexKey } from '@/types/tree';
 
 type CanvasLike = HTMLCanvasElement | HTMLImageElement;
 
@@ -167,11 +167,35 @@ export class TextureService {
       r: this.mkTex(proc('#6b5a42', 'rgba(30,22,12,A)', 90, 2.4, 5)),
       c: this.mkTex(cutProc()),
       f: this.mkTK('f', fruitProc()),
+      bN: this.mkFlatNormal(),
+      rN: this.mkFlatNormal(),
     };
     this.defaults = { ...this.tex };
   }
 
   private defaults: Record<TexKey, THREE.Texture>;
+
+  /** 'no normal map': a flat normal, flagged so the shader can skip the work */
+  private mkFlatNormal(): THREE.Texture {
+    const c = document.createElement('canvas');
+    c.width = c.height = 4;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgb(128,128,255)';
+    g.fillRect(0, 0, 4, 4);
+    const t = this.mkTex(c);
+    /* this three version has no Texture.userData */
+    (t as THREE.Texture & { flat?: boolean }).flat = true;
+    return t;
+  }
+
+  /** swaps in the textures loaded from public/textures; they become what "Reset to default textures" returns to */
+  applyLoaded(img: Partial<Record<TexKey, CanvasLike>>): void {
+    for (const k of TEX_KEYS) {
+      const im = img[k];
+      if (im) this.tex[k] = this.mkTK(k, im);
+    }
+    this.defaults = { ...this.tex };
+  }
 
   mkTex(src: CanvasLike, leaf = false): THREE.Texture {
     const t = new THREE.Texture(src);

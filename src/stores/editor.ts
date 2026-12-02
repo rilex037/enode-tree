@@ -18,6 +18,8 @@ export const useEditorStore = defineStore('editorStore', {
     mouseFront: { x: 0, y: 0 },
     mouseSide: { x: 0, y: 0 },
     spaceDown: false,
+    /** R held: the wheel changes the radius of the selected dot */
+    rDown: false,
     sideVisible: true,
     /** node pane: the two graph views, or the graph as text */
     graphMode: 'graph' as 'graph' | 'text',

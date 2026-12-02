@@ -18,6 +18,9 @@ export const useTextureStore = defineStore('textureStore', {
       this.defaults = { ...T.tex };
       this.registry = T.registry;
     },
+    syncDefaults(T: TextureService): void {
+      this.defaults = { ...T.tex };
+    },
     setTex(k: TexKey, t: import('three').Texture): void {
       this.tex[k] = t;
     },
