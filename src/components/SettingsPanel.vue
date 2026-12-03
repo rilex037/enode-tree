@@ -22,7 +22,7 @@ const editor = useEditorStore();
 
 /** the original's sl(): value label + range; oninput = touch('S.'+k) -> S[k]=v -> dirty=1 (full deterministic rebuild) */
 interface SliderDef {
-  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'nSoft' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'nm' | 'nmS' | 'vary';
+  key: 'leaf' | 'dens' | 'tilt' | 'roll' | 'nSoft' | 'leafR' | 'tex' | 'blend' | 'jb' | 'collar' | 'bn' | 'nm' | 'vary';
   label: string;
   min: number;
   max: number;
@@ -43,8 +43,7 @@ const woodSliders: SliderDef[] = [
   { key: 'jb', label: 'Joint blend length (m)', min: 0, max: 1, step: 0.05 },
   { key: 'collar', label: 'Joint collar', min: 0, max: 1, step: 0.05 },
   { key: 'bn', label: 'Blend texture influence', min: 0, max: 1.2, step: 0.05 },
-  { key: 'nm', label: 'Normal map strength', min: 0, max: 6, step: 0.05 },
-  { key: 'nmS', label: 'Normal map tile ×', min: 0.25, max: 4, step: 0.05 },
+  { key: 'nm', label: 'Normal map strength', min: 0, max: 2, step: 0.05 },
 ];
 
 const setSlider = (k: SliderDef['key'], label: string, e: Event): void => {
@@ -65,11 +64,6 @@ const selInfo = computed(() => {
   return { has: !!l, radius: r };
 });
 
-const onNmDx = (e: Event): void => {
-  props.touch('nmdx', 'Normal map format');
-  settings.nmDx = (e.target as HTMLInputElement).checked ? 1 : 0;
-  tree.dirty = true;
-};
 const onCapChange = (e: Event): void => {
   props.touch('capc', 'Poly limit');
   settings.cap = (e.target as HTMLInputElement).checked ? 1 : 0;
@@ -172,7 +166,6 @@ const onTint = (which: 'c1' | 'c2', e: Event): void => {
         <div class="r">{{ s.label }}<b>{{ settings[s.key] }}</b></div>
         <input type="range" :min="s.min" :max="s.max" :step="s.step" :value="settings[s.key]" @input="setSlider(s.key, s.label, $event)">
       </div>
-      <label class="row"><input type="checkbox" :checked="!!settings.nmDx" @change="onNmDx"> Normal maps are DirectX (green down)</label>
     </div>
     <div class="sec">
       <h4>Canopy</h4>

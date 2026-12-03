@@ -26,10 +26,6 @@ export interface TreeSettings {
   bn: number;
   /** normal map strength (0 = off) */
   nm: number;
-  /** normal map tile scale relative to the albedo */
-  nmS: number;
-  /** 1 = the loaded normal maps are DirectX / Vulkan (green down), 0 = OpenGL (green up) */
-  nmDx: number;
   ghost: number | boolean;
   vary: number;
   tex: number;
@@ -127,6 +123,8 @@ export interface ExportOptions {
   size: number;
   /** normal map green channel: true = DirectX / Vulkan (down), false = OpenGL / glTF (up) */
   normalDx: boolean;
+  /** multiplier on the slope of the baked normal map (1 = as computed) */
+  normalStrength: number;
 }
 
 /** Persisted project file. */

@@ -3,9 +3,7 @@ import type { TreeSettings } from '@/types/tree';
 
 export const defaultSettings = (): TreeSettings => ({
   bn: 0.7,
-  nm: 2,
-  nmS: 1,
-  nmDx: 1,
+  nm: 1,
   ghost: 0,
   vary: 0.6,
   tex: 0.8,

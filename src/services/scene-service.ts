@@ -75,9 +75,6 @@ export class SceneService {
         tNB: { value: this.tex.bN },
         tNR: { value: this.tex.rN },
         uNM: { value: 0 },
-        uNS: { value: 1 },
-        uNY: { value: -1 },
-        uNL: { value: 1 },
         tL: { value: tL || null },
         uLeaf: { value: lf },
       },
@@ -124,8 +121,6 @@ export class SceneService {
       m.uniforms.uS.value = 1 / S.tex;
       m.uniforms.uBN.value = S.bn;
       m.uniforms.uNM.value = hasNormal ? S.nm : 0;
-      m.uniforms.uNS.value = S.nmS;
-      m.uniforms.uNY.value = S.nmDx ? -1 : 1;
     });
     this.measure();
     return this.tris;

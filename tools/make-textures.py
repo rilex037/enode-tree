@@ -28,9 +28,9 @@ def ramp(h, stops):
     return out
 
 
-def normal_of(h, slope, directx=True):
+def normal_of(h, slope, directx=False):
     """tangent-space normal map from a height field, scaled so the mean slope is `slope` (0.9 = clearly visible).
-    directx=True: green points down (DirectX / Vulkan), the app's default; False: OpenGL / glTF."""
+    directx=False: green points up (OpenGL, what the app expects for loaded maps); True: DirectX / Vulkan."""
     dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1))
     dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0))
     k = slope / max(np.hypot(dx, dy).mean(), 1e-9)
@@ -45,9 +45,9 @@ def save(a, name):
 
 
 def bark(n, seed, dark, light, fine, slope, name):
-    ridges = field(n, 7, 80, seed)              # long vertical furrows (coarse enough to survive mip-mapping)
-    mid = field(n, 14, 30, seed + 1)
-    grain = field(n, 3, 7, seed + 2)
+    ridges = field(n, 2.2, 40, seed)            # long vertical furrows
+    mid = field(n, 5, 14, seed + 1)
+    grain = field(n, 1.4, 3, seed + 2)
     h = ridges * 0.6 + mid * 0.28 + grain * fine
     h = (h - h.min()) / (h.max() - h.min())
     col = ramp(h, [(0, dark), (0.45, [(d + l) / 2 for d, l in zip(dark, light)]), (1, light)])
@@ -55,8 +55,8 @@ def bark(n, seed, dark, light, fine, slope, name):
     save(normal_of(h, slope), name + '_n.png')
 
 
-bark(512, 3, (28, 20, 14), (112, 86, 60), 0.18, 0.9, 'bark')
-bark(512, 9, (74, 56, 38), (176, 138, 96), 0.12, 0.7, 'branch')
+bark(512, 3, (28, 20, 14), (112, 86, 60), 0.18, 0.6, 'bark')
+bark(512, 9, (74, 56, 38), (176, 138, 96), 0.12, 0.3, 'branch')
 
 # cut end: growth rings, radial cracks, dark bark rim
 n = 512

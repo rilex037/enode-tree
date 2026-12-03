@@ -63,12 +63,12 @@ Default textures are part of the build, in `src/assets/textures/`, listed in `sr
 }
 ```
 
-- `b` bark, `r` branch, `c` cut end, `f` fruit. `normal` is optional and only used for `b` and `r`. The shipped maps are DirectX / Vulkan (green down); tick or untick *Normal maps are DirectX* in the Wood panel for your own maps.
+- `b` bark, `r` branch, `c` cut end, `f` fruit. `normal` is optional and only used for `b` and `r`. Loaded normal maps are read as OpenGL (green up).
 - Replace a PNG or edit the manifest to change the defaults (rebuild). If a file is missing, the procedural texture is used.
 - Textures tile in the flow-aligned triplanar frame of each branch; *Texture tile (m)* sets how many meters one tile covers.
 - Menu → Textures loads your own bark, branch, cut, fruit textures and normal maps. They are stored inside the project file.
 - `tools/make-textures.py` regenerates the shipped defaults (needs numpy and Pillow).
-- Normal maps show in the viewport (*Normal map strength*, *Normal map tile ×* relative to the albedo; far-away mips are boosted so the detail does not wash out) and are baked into the GLB: the exporter renders a second atlas pass and writes a tangent-space `normalTexture` for the wood. The export dialog picks the green channel: DirectX / Vulkan (default) or OpenGL (what the glTF spec itself specifies). Fruit and leaves have no normal map.
+- Normal maps show in the viewport (*Normal map strength*) and are baked into the GLB: the exporter renders a second atlas pass and writes a tangent-space `normalTexture` for the wood. The export dialog picks the green channel (DirectX / Vulkan by default, or OpenGL as the glTF spec says) and a *Normal strength* multiplier: baking the triplanar detail onto the atlas flattens it, so the export usually needs more than the viewport. Fruit and leaves have no normal map.
 
 All image loading goes through `src/services/texture-loader.ts`.
 

@@ -77,8 +77,9 @@ export class BakeService {
     private woodShader: string,
   ) {}
 
-  /** dxOut: write the normal map in the DirectX / Vulkan convention (green down), else OpenGL / glTF (green up) */
-  bakeWood(size: number, matOverride?: THREE.ShaderMaterial, dxOut = false): BakeResult {
+  /** dxOut: write the normal map in the DirectX / Vulkan convention (green down), else OpenGL / glTF (green up).
+   *  nStrength: multiplies the slope of the baked normals; downsampling the triplanar detail onto the atlas flattens it, this puts it back. */
+  bakeWood(size: number, matOverride?: THREE.ShaderMaterial, dxOut = false, nStrength = 1): BakeResult {
     const S = this.settings();
     const IS = this.islands();
     const { A, B, D } = this.built();
@@ -126,7 +127,7 @@ export class BakeService {
       side: THREE.DoubleSide,
       depthTest: false,
       depthWrite: false,
-      uniforms: { tB: { value: this.tex.b }, tR: { value: this.tex.r }, tC: { value: this.tex.c }, tNB: { value: this.tex.bN }, tNR: { value: this.tex.rN }, uS: { value: 1 / S.tex }, uBN: { value: S.bn }, uNM: { value: S.nm }, uNS: { value: S.nmS }, uNY: { value: S.nmDx ? -1 : 1 }, uNL: { value: 0 }, uOn: { value: 0 }, uOut: { value: dxOut ? -1 : 1 } },
+      uniforms: { tB: { value: this.tex.b }, tR: { value: this.tex.r }, tC: { value: this.tex.c }, tNB: { value: this.tex.bN }, tNR: { value: this.tex.rN }, uS: { value: 1 / S.tex }, uBN: { value: S.bn }, uNM: { value: S.nm }, uOn: { value: 0 }, uOut: { value: dxOut ? -1 : 1 } },
     }) : null;
     const mkRT = (): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(RZ, RZ, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
     const rt = mkRT();
@@ -258,7 +259,12 @@ export class BakeService {
             }
           }
           /* texels outside every island: flat normal */
-          if (n) { dn[o] = r / n; dn[o + 1] = g2 / n; dn[o + 2] = b / n; } else { dn[o] = 128; dn[o + 1] = 128; dn[o + 2] = 255; }
+          if (n) {
+            let vx = (r / n / 255) * 2 - 1, vy = (g2 / n / 255) * 2 - 1, vz = (b / n / 255) * 2 - 1;
+            vx *= nStrength; vy *= nStrength;
+            const l = Math.hypot(vx, vy, vz) || 1;
+            dn[o] = ((vx / l) * 0.5 + 0.5) * 255; dn[o + 1] = ((vy / l) * 0.5 + 0.5) * 255; dn[o + 2] = ((vz / l) * 0.5 + 0.5) * 255;
+          } else { dn[o] = 128; dn[o + 1] = 128; dn[o + 2] = 255; }
           dn[o + 3] = 255;
         }
       }
@@ -371,7 +377,7 @@ export class GlbExportService {
       g.add(mesh);
     };
     const info: string[] = [];
-    const r = this.bake.bakeWood(o.size, undefined, o.normalDx);
+    const r = this.bake.bakeWood(o.size, undefined, o.normalDx, o.normalStrength);
     add(this.bake.bakeCache!.g, 'wood', std(this.bake.bakeCache!.tex, r.n ? { normalMap: r.n } : {}));
     info.push(`wood ${o.size}×${o.size}${r.n ? (o.normalDx ? ' + normal (DirectX)' : ' + normal (OpenGL)') : ''}, ${r.islands} UV islands, ${r.used}% used`);
     if (G.F.i.length) add(G.F, 'fruit', std(this.tex.f));
