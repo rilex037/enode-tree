@@ -48,6 +48,3 @@ Use the *Cap at* / complexity value as the target of the exported mesh and bake 
 - New foliage system with its own loader for these ZIPs (trees are not loaded as standard GLBs).
 - Applies the LODs automatically. This probably needs a global LOD handling system.
 
-## Smaller items
-
-- Per-branchlet fold and pinch controls beyond one angle each (profile curves).
