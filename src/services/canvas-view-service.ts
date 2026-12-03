@@ -231,12 +231,6 @@ export class CanvasViewService {
         g.beginPath();
         g.arc(x, y, o ? 5 : 3.5, 0, 6.3);
         g.fill(); g.stroke();
-        if (o && tb) {
-          const hx = x + p.r * E.s;
-          g.strokeStyle = '#5b9cf5'; g.lineWidth = 1;
-          g.beginPath(); g.moveTo(x, y); g.lineTo(hx, y); g.stroke();
-          g.fillStyle = '#5b9cf5'; g.fillRect(hx - 3, y - 3, 6, 6);
-        }
       });
     }
     g.globalAlpha = 1;

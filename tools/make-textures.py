@@ -1,10 +1,10 @@
-"""Regenerates the default textures in public/textures (tileable bark / branch, cut end, fruit, leaves, normal maps).
+"""Regenerates the default textures in src/assets/textures (tileable bark / branch, cut end, fruit, leaves, normal maps).
 Replace any of the PNGs with your own and keep the names from manifest.json, or edit the manifest."""
 import json, math, os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'textures')
+OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'assets', 'textures')
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -28,10 +28,14 @@ def ramp(h, stops):
     return out
 
 
-def normal_of(h, strength):
-    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * strength
-    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * strength
-    n = np.stack([-dx, dy, np.ones_like(h)], -1)   # +Y up, OpenGL convention
+def normal_of(h, slope, directx=True):
+    """tangent-space normal map from a height field, scaled so the mean slope is `slope` (0.9 = clearly visible).
+    directx=True: green points down (DirectX / Vulkan), the app's default; False: OpenGL / glTF."""
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1))
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0))
+    k = slope / max(np.hypot(dx, dy).mean(), 1e-9)
+    dx, dy = dx * k, dy * k
+    n = np.stack([-dx, -dy if directx else dy, np.ones_like(h)], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return ((n * 0.5 + 0.5) * 255).astype(np.uint8)
 
@@ -40,19 +44,19 @@ def save(a, name):
     Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(OUT, name), optimize=True)
 
 
-def bark(n, seed, dark, light, fine, strength, name):
-    ridges = field(n, 2.2, 40, seed)            # long vertical furrows
-    mid = field(n, 5, 14, seed + 1)
-    grain = field(n, 1.4, 3, seed + 2)
+def bark(n, seed, dark, light, fine, slope, name):
+    ridges = field(n, 7, 80, seed)              # long vertical furrows (coarse enough to survive mip-mapping)
+    mid = field(n, 14, 30, seed + 1)
+    grain = field(n, 3, 7, seed + 2)
     h = ridges * 0.6 + mid * 0.28 + grain * fine
     h = (h - h.min()) / (h.max() - h.min())
     col = ramp(h, [(0, dark), (0.45, [(d + l) / 2 for d, l in zip(dark, light)]), (1, light)])
     save(col, name + '.png')
-    save(normal_of(h, strength * n / 256), name + '_n.png')
+    save(normal_of(h, slope), name + '_n.png')
 
 
-bark(512, 3, (28, 20, 14), (112, 86, 60), 0.18, 3.0, 'bark')
-bark(512, 9, (74, 56, 38), (176, 138, 96), 0.12, 1.6, 'branch')
+bark(512, 3, (28, 20, 14), (112, 86, 60), 0.18, 0.9, 'bark')
+bark(512, 9, (74, 56, 38), (176, 138, 96), 0.12, 0.7, 'branch')
 
 # cut end: growth rings, radial cracks, dark bark rim
 n = 512

@@ -187,12 +187,10 @@ watch(() => [editor.split, editor.graphMode, editor.sideVisible, editor.mode], a
 });
 
 onMounted(async () => {
-  /* default textures are files in public/textures (see manifest.json); the procedural ones stay as the fallback */
-  const assets = await loadDefaultAssets(import.meta.env.BASE_URL + 'textures/');
-  if (assets) {
-    doc.textureService.applyLoaded(assets.wood);
-    textureStore.syncDefaults(doc.textureService);
-  }
+  /* default textures are bundled files in src/assets/textures (see manifest.json); the procedural ones stay as the fallback */
+  const assets = await loadDefaultAssets();
+  doc.textureService.applyLoaded(assets.wood);
+  textureStore.syncDefaults(doc.textureService);
 
   /* services are constructed here: template refs (canvases, #gl) exist only after mount */
   views = new CanvasViewService(
@@ -218,12 +216,6 @@ onMounted(async () => {
     () => leafMats.value,
   );
 
-  scene.pivot = () => {
-    const root = tree.lines.find((l) => !l.parent && l.pts.length);
-    const p = root?.pts[0];
-    return new THREE.Vector3(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
-  };
-
   const bake = new BakeService(
     scene.renderer,
     () => geo.islands,
@@ -242,7 +234,7 @@ onMounted(async () => {
 
   /* default leaf textures + materials via the scene's shader */
   doc.defaultLeafTextures(
-    (t) => scene!.woodMat.cloneWithTexture ? (scene!.woodMat.cloneWithTexture(t) as import('three').ShaderMaterial) : mkLeafMat(t),
+    (t) => mkLeafMat(t),
     (img) => doc.textureService.mkTex(img, true),
     assets?.leaves,
   );

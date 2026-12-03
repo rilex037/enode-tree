@@ -31,12 +31,23 @@ Branches are separate tubes laid on top of each other. Goal: one connected surfa
 Use the *Cap at* / complexity value as the target of the exported mesh and bake the detail of the full mesh into it.
 
 - Export a low-poly mesh at the cap plus the high-poly mesh for baking.
-- Bake a tangent-space normal map from the high-poly mesh onto the exported UVs, including the bark/branch normal maps.
+- Bake a tangent-space normal map from the high-poly mesh onto the exported UVs (the bark/branch normal maps are already baked into the export; this adds the geometric detail on top).
 - For fine surface detail without UV stretching, bake with the triplanar projection of the bark textures as well, then combine both into the exported normal and albedo.
 - GLB gets baseColor + normal; optionally occlusion/roughness packed in one texture.
 
+## 5. LODs and foliage
+
+**Tree editor**
+- Select box in the upper left of the 3D viewport to preview LOD0 / LOD1 / LOD2.
+- Export a ZIP with one GLB per LOD:
+  - LOD0: the tree as in the preview.
+  - LOD1: the decimated tree.
+  - LOD2: cross-plane projection in 4 directions, maps baked so it still responds to light.
+
+**3D craft**
+- New foliage system with its own loader for these ZIPs (trees are not loaded as standard GLBs).
+- Applies the LODs automatically. This probably needs a global LOD handling system.
+
 ## Smaller items
 
-- Normal maps are only shown in the viewport; wire them into the baker.
 - Per-branchlet fold and pinch controls beyond one angle each (profile curves).
-- GLB export option: pivot choice (footprint center at the bottom, or trunk base).

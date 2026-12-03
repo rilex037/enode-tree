@@ -473,7 +473,7 @@ export class GeometryService {
       if (S.azMode === 'whorl') { const N = Math.max(1, Math.round(S.whorlN || 1)); return ((k % N) * 6.2832) / N + (Math.floor(k / N) * Math.PI) / N; }
       return R() * 6.2832;
     };
-    const col = [new THREE.Color(S.c1).convertSRGBToLinear(), new THREE.Color(S.c2).convertSRGBToLinear()];
+    const col = [new THREE.Color(S.c1), new THREE.Color(S.c2)];
     const helpers = this.helpers;
 
     /* pass 1: 3D curves + frames */

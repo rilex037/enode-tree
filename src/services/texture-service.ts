@@ -201,7 +201,7 @@ export class TextureService {
     const t = new THREE.Texture(src);
     t.wrapS = t.wrapT = leaf ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     t.anisotropy = 8;
-    if (leaf) t.encoding = THREE.sRGBEncoding;
+    /* no colorSpace on purpose: the shaders decode sRGB themselves, hardware decoding would do it twice */
     t.needsUpdate = true;
     this.registry[t.uuid] = t;
     return markRaw(t);   /* never wrap THREE objects in Vue proxies: identity + speed */

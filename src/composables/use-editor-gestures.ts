@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
-type DragState = { m: 'pan' | 'anc' | 'rad' | 'dot'; v: EditorView; x?: number; y?: number; pu?: boolean } | null;
+type DragState = { m: 'pan' | 'anc' | 'dot'; v: EditorView; x?: number; y?: number; pu?: boolean } | null;
 
 /** The full 2D editor gesture set shared by the front and side views. */
 export const useEditorGestures = (getViews: () => CanvasViewService, doc: ReturnType<typeof useAppDocument>) => {
@@ -135,12 +135,6 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
         }
         return;
       }
-      const l = tree.current;
-      if (l && tree.selectedPt >= 0 && tree.isTube(l)) {
-        const p = l.pts[tree.selectedPt];
-        const [x, y] = views.w2s(p[v.h] || 0, p.y, v);
-        if (Math.hypot(px - x - p.r * v.E.s, py - y) < 7) { drag = { m: 'rad', v }; return; }
-      }
       const hd = views.hitDot(px, py, tree.selected, tree.selectedPt, v);
       if (hd) { tree.selected = hd[0].id; tree.selectedPt = hd[1]; drag = { m: 'dot', v }; tree.dirty = true; return; }
       const h = views.hitLine(px, py, v);
@@ -174,8 +168,8 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
       if (drag.m === 'anc') { setAnc(px, py, getLT(), lsel(), editor.leaf); return; }
       const l = tree.current;
       if (!l) return;
-      if (!drag.pu) { doc.push(drag.m === 'rad' ? 'Dot thickness' : 'Move dot'); drag.pu = true; }
-      if (drag.m === 'dot') {
+      if (!drag.pu) { doc.push('Move dot'); drag.pu = true; }
+      {
         if (tree.selectedPt === 0 && l.parent) {
           const n = views.near(tree.byId(l.parent)!, px, py, v);
           if (n) l.pt = n.t;
@@ -184,10 +178,6 @@ export const useEditorGestures = (getViews: () => CanvasViewService, doc: Return
           (l.pts[tree.selectedPt] as { x: number; z?: number })[v.h] = wh;
           l.pts[tree.selectedPt].y = wy;
         }
-        tree.dirty = true;
-      } else {
-        const p = l.pts[tree.selectedPt];
-        tree.setR(l, tree.selectedPt, (px - views.w2s(p[v.h] || 0, p.y, v)[0]) / v.E.s);
         tree.dirty = true;
       }
     });

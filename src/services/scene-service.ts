@@ -32,10 +32,8 @@ export class SceneService {
   readonly woodMat: THREE.ShaderMaterial;
   readonly fruitMat: THREE.ShaderMaterial;
   tree = new THREE.Group();
-  /** tree size in metres: height from the pivot (trunk base) to the highest point, and the wider of the X / Z extents */
+  /** tree size in metres: height from the ground (y = 0) to the highest point, and the wider of the X / Z extents */
   dims = { h: 0, w: 0 };
-  /** export / measuring pivot: the base of the trunk, on the ground. Set by the app. */
-  pivot: () => THREE.Vector3 = () => new V3();
   G: BuiltMeshes | null = null;
   tris = 0;
 
@@ -66,7 +64,6 @@ export class SceneService {
     return new THREE.ShaderMaterial({
       vertexShader: VS,
       fragmentShader: FS,
-      extensions: { derivatives: true },
       side: lf ? THREE.DoubleSide : THREE.FrontSide,
       uniforms: {
         uL: { value: LD },
@@ -78,6 +75,9 @@ export class SceneService {
         tNB: { value: this.tex.bN },
         tNR: { value: this.tex.rN },
         uNM: { value: 0 },
+        uNS: { value: 1 },
+        uNY: { value: -1 },
+        uNL: { value: 1 },
         tL: { value: tL || null },
         uLeaf: { value: lf },
       },
@@ -124,6 +124,8 @@ export class SceneService {
       m.uniforms.uS.value = 1 / S.tex;
       m.uniforms.uBN.value = S.bn;
       m.uniforms.uNM.value = hasNormal ? S.nm : 0;
+      m.uniforms.uNS.value = S.nmS;
+      m.uniforms.uNY.value = S.nmDx ? -1 : 1;
     });
     this.measure();
     return this.tris;
@@ -132,7 +134,7 @@ export class SceneService {
   private measure(): void {
     const box = new THREE.Box3().setFromObject(this.tree);
     if (box.isEmpty()) { this.dims = { h: 0, w: 0 }; return; }
-    this.dims = { h: Math.max(0, box.max.y - this.pivot().y), w: Math.max(box.max.x - box.min.x, box.max.z - box.min.z) };
+    this.dims = { h: Math.max(0, box.max.y), w: Math.max(box.max.x - box.min.x, box.max.z - box.min.z) };
   }
 
   resize(): void {

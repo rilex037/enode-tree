@@ -5,7 +5,7 @@ Browser tree modeller: draw a tree as a node graph (front + side view), see it l
 - Draw branches as lines of dots (x y z r). Branches bind to their parent and thicken it at the joint.
 - Branchlet cards (leaves, needles) are placed along thin branches. Each card can be folded and pinched.
 - Procedural bark/branch blending, cut ends, fruit shapes.
-- Export to GLB with a baked wood texture and a packed leaf atlas. The origin is the center of the footprint at the lowest point.
+- Export to GLB with a baked wood texture and a packed leaf atlas. The origin is the editor origin, on the ground; the pivot is never derived from the geometry, so draw the trunk at the origin.
 - The whole graph is plain text (Nodes → Text), so trees can be copied, diffed and pasted.
 
 ## Run
@@ -17,7 +17,11 @@ npm test
 npm run build      # dist/
 ```
 
-Deploys as a static site (Vercel, Netlify, GitHub Pages). Everything in `public/` ends up at the site root.
+Deploys as a static site. Every URL the build emits (JS, CSS, textures) starts with Vite's `base`, set in `vite.config.ts`:
+
+- `VITE_BASE=https://my-app.vercel.app/` forces it.
+- On a Vercel **production** build it is `https://<production domain>/` automatically, so the app keeps loading when another site proxies or embeds it. `vercel.json` adds `Access-Control-Allow-Origin: *` so cross-origin scripts and textures are allowed.
+- Everywhere else (dev, previews, other hosts) it is `/`.
 
 ## Controls
 
@@ -45,7 +49,7 @@ The default tree is `DEFAULT_TREE` in `src/services/sample-tree-service.ts`, in 
 
 ## Textures
 
-Default textures are files in `public/textures/`, listed in `public/textures/manifest.json`:
+Default textures are part of the build, in `src/assets/textures/`, listed in `src/assets/textures/manifest.json` (no separate request at runtime, they load from the same place as the JS):
 
 ```json
 {
@@ -59,18 +63,18 @@ Default textures are files in `public/textures/`, listed in `public/textures/man
 }
 ```
 
-- `b` bark, `r` branch, `c` cut end, `f` fruit. `normal` is optional and only used for `b` and `r` (OpenGL, +Y up).
-- Replace a PNG or edit the manifest to change the defaults. If a file is missing, the procedural texture is used.
+- `b` bark, `r` branch, `c` cut end, `f` fruit. `normal` is optional and only used for `b` and `r`. The shipped maps are DirectX / Vulkan (green down); tick or untick *Normal maps are DirectX* in the Wood panel for your own maps.
+- Replace a PNG or edit the manifest to change the defaults (rebuild). If a file is missing, the procedural texture is used.
 - Textures tile in the flow-aligned triplanar frame of each branch; *Texture tile (m)* sets how many meters one tile covers.
 - Menu → Textures loads your own bark, branch, cut, fruit textures and normal maps. They are stored inside the project file.
 - `tools/make-textures.py` regenerates the shipped defaults (needs numpy and Pillow).
-- Normal maps show in the viewport (strength slider: *Normal map strength*). They are not baked into the GLB yet, see the roadmap.
+- Normal maps show in the viewport (*Normal map strength*, *Normal map tile ×* relative to the albedo; far-away mips are boosted so the detail does not wash out) and are baked into the GLB: the exporter renders a second atlas pass and writes a tangent-space `normalTexture` for the wood. The export dialog picks the green channel: DirectX / Vulkan (default) or OpenGL (what the glTF spec itself specifies). Fruit and leaves have no normal map.
 
 All image loading goes through `src/services/texture-loader.ts`.
 
 ## Export
 
-File → Export GLB. Wood is baked to one texture (UV islands, density follows branch radius); leaves are packed into one atlas.
+File → Export GLB. Wood is baked to one texture (UV islands, density follows branch radius) plus a normal map when bark/branch normal maps are loaded; leaves are packed into one atlas.
 
 ## Project layout
 
@@ -81,7 +85,7 @@ src/services/wood-shader.ts        shared albedo chunk (live + baker) and the no
 src/services/bake-service.ts       UV islands, wood bake, leaf atlas, GLB export
 src/services/texture-loader.ts     manifest + image loading
 src/stores/                        pinia stores (tree, settings, textures, undo, editor)
-public/textures/                   default textures + manifest
+src/assets/textures/               default textures + manifest
 ```
 
 See [ROADMAP.md](ROADMAP.md).

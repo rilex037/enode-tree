@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from '@/utils/gltf-exporter';
 import type { GeoBucket, UvIsland } from '@/services/geometry-service';
 import type { TreeSettings, LeafTextureDef, TexKey, ExportOptions } from '@/types/tree';
+import { WOOD_NORMAL } from '@/services/wood-shader';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
@@ -29,8 +30,20 @@ void main(){vLP=aLP;vLN=aLN;vLP2=aLP2;vLN2=aLN2;vB=aB;gl_Position=vec4(position.
 const BFS = `${'PLACEHOLDER_WOOD'}varying vec3 vLP,vLN,vLP2,vLN2,vB;
 void main(){gl_FragColor=vec4(pow(wood(vLP,vLN,vLP2,vLN2,vB),vec3(1./2.2)),1.);}`;
 
+/* normal pass: same islands, but the fragment also knows the true 3D position and normal of the surface. The tangent frame comes
+   from the derivatives of position vs. atlas uv (= the frame a viewer derives for the exported mesh), so the result is a tangent-space map. */
+const BVSN = `attribute vec3 aLP,aLN,aLP2,aLN2,aB,aP,aN;varying vec3 vLP,vLN,vLP2,vLN2,vB,vWP,vN;varying vec2 vUV;
+void main(){vLP=aLP;vLN=aLN;vLP2=aLP2;vLN2=aLN2;vB=aB;vWP=aP;vN=aN;vUV=position.xy;gl_Position=vec4(position.xy*2.-1.,0.,1.);}`;
+
+const BFSN = `PLACEHOLDER_WOOD${WOOD_NORMAL}varying vec3 vLP,vLN,vLP2,vLN2,vB,vN;varying vec2 vUV;uniform float uOn,uOut;
+void main(){vec3 N=normalize(vN);vec3 q=vec3(0.,0.,1.);
+ if(uOn>.5){vec3 n=woodN(vLP,vLN,vLP2,vLN2,vB,N,vWP);mat3 f=cot(N,vWP,vUV);q=normalize(vec3(dot(n,f[0]),dot(n,f[1]),dot(n,f[2])));}
+ q.y*=uOut;gl_FragColor=vec4(q*.5+.5,1.);}`;
+
 export interface BakeResult {
   t: THREE.CanvasTexture;
+  /** tangent-space normal map of the bark / branch normal maps, null when none is loaded */
+  n: THREE.CanvasTexture | null;
   islands: number;
   used: number;
   px: number;
@@ -39,6 +52,7 @@ export interface BakeResult {
 export interface BakeCache {
   g: GeoBucket;
   tex: THREE.CanvasTexture;
+  normalTex: THREE.CanvasTexture | null;
   islands: number;
   pk: { pos: Record<number, [number, number]>; h: number };
   d: number;
@@ -63,7 +77,8 @@ export class BakeService {
     private woodShader: string,
   ) {}
 
-  bakeWood(size: number, matOverride?: THREE.ShaderMaterial): BakeResult {
+  /** dxOut: write the normal map in the DirectX / Vulkan convention (green down), else OpenGL / glTF (green up) */
+  bakeWood(size: number, matOverride?: THREE.ShaderMaterial, dxOut = false): BakeResult {
     const S = this.settings();
     const IS = this.islands();
     const { A, B, D } = this.built();
@@ -103,7 +118,19 @@ export class BakeService {
       depthWrite: false,
       uniforms: { tB: { value: this.tex.b }, tR: { value: this.tex.r }, tC: { value: this.tex.c }, uS: { value: 1 / S.tex }, uBN: { value: S.bn } },
     });
-    const rt = new THREE.WebGLRenderTarget(RZ, RZ, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    const flat = (t: THREE.Texture): boolean => !!(t as { flat?: boolean }).flat;
+    const withNormal = S.nm > 0.001 && !(flat(this.tex.bN) && flat(this.tex.rN));
+    const nm = withNormal ? new THREE.ShaderMaterial({
+      vertexShader: BVSN,
+      fragmentShader: BFSN.replace('PLACEHOLDER_WOOD', this.woodShader),
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { tB: { value: this.tex.b }, tR: { value: this.tex.r }, tC: { value: this.tex.c }, tNB: { value: this.tex.bN }, tNR: { value: this.tex.rN }, uS: { value: 1 / S.tex }, uBN: { value: S.bn }, uNM: { value: S.nm }, uNS: { value: S.nmS }, uNY: { value: S.nmDx ? -1 : 1 }, uNL: { value: 0 }, uOn: { value: 0 }, uOut: { value: dxOut ? -1 : 1 } },
+    }) : null;
+    const mkRT = (): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(RZ, RZ, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    const rt = mkRT();
+    const rtN = withNormal ? mkRT() : null;
     const sc2 = new THREE.Scene(), cam2 = new THREE.Camera();
     const ac = this.renderer.autoClear;
     this.renderer.autoClear = false;
@@ -111,11 +138,12 @@ export class BakeService {
     this.renderer.setRenderTarget(rt);
     this.renderer.setClearColor(0, 0);
     this.renderer.clear();
+    if (rtN) { this.renderer.setRenderTarget(rtN); this.renderer.clear(); }
     for (let k = 0; k < IS.length; k++) {
       const o = IS[k], dk = d * F[k], q = pk.pos[k];
       const W = cw(o, k), H2 = ch(o, k);
       const padM = (pad + 2) / dk;
-      const X: number[] = [], LP: number[] = [], LN: number[] = [], LP2: number[] = [], LN2: number[] = [], B: number[] = [], I: number[] = [];
+      const X: number[] = [], LP: number[] = [], LN: number[] = [], LP2: number[] = [], LN2: number[] = [], B: number[] = [], I: number[] = [], AP: number[] = [], AN: number[] = [];
       const Vx = (u: number, v: number): number => X.push((q[0] + pad + u * dk) / RZ, (RZ - q[1] - pad - o.h * dk + v * dk) / RZ, 0);
       if (o.type === 'tube') {
         const g = o.g!, rad = o.rad!, nr = o.rings!.length;
@@ -138,6 +166,8 @@ export class BakeService {
             LP2.push(g.lp2[3 * id], g.lp2[3 * id + 1] + re.dy, g.lp2[3 * id + 2]);
             LN2.push(g.ln2[3 * id], g.ln2[3 * id + 1], g.ln2[3 * id + 2]);
             B.push(g.b[3 * id], g.b[3 * id + 1], g.b[3 * id + 2]);
+            AP.push(g.p[3 * id], g.p[3 * id + 1], g.p[3 * id + 2]);
+            AN.push(g.n[3 * id], g.n[3 * id + 1], g.n[3 * id + 2]);
           }
         }
         for (let r = 0; r < rl.length - 1; r++) {
@@ -155,6 +185,7 @@ export class BakeService {
             Vx(x + re, z + re);
             LP.push(x, 0, z); LN.push(0, 1, 0); LP2.push(x, 0, z); LN2.push(0, 1, 0);
             B.push(o.bE!, cu, 0);
+            AP.push(0, 0, 0); AN.push(0, 0, 1);
           }
         }
         for (let r = 0; r < 3; r++) {
@@ -171,12 +202,13 @@ export class BakeService {
           LP2.push(u - o.w0! + o.off!, v + o.off! * 3, 0);
           LN2.push(0, 0, 1);
           B.push(1, 0, 0);
+          AP.push(0, 0, 0); AN.push(0, 0, 1);
         }
         I.push(0, 1, 2, 0, 2, 3);
       }
       const bg = new THREE.BufferGeometry();
-      const at = (n: string, a: number[]): void => bg.setAttribute(n, new THREE.Float32BufferAttribute(a, 3));
-      at('position', X); at('aLP', LP); at('aLN', LN); at('aLP2', LP2); at('aLN2', LN2); at('aB', B);
+      const at = (n: string, a: number[]): void => { bg.setAttribute(n, new THREE.Float32BufferAttribute(a, 3)); };
+      at('position', X); at('aLP', LP); at('aLN', LN); at('aLP2', LP2); at('aLN2', LN2); at('aB', B); at('aP', AP); at('aN', AN);
       bg.setIndex(I);
       const mesh = new THREE.Mesh(bg, bm);
       mesh.frustumCulled = false;
@@ -186,6 +218,15 @@ export class BakeService {
       rt.scissorTest = true;
       this.renderer.setRenderTarget(rt);
       this.renderer.render(sc2, cam2);
+      if (nm && rtN) {
+        /* only tubes carry a real surface frame; caps and ribbons stay flat */
+        nm.uniforms.uOn.value = o.type === 'tube' ? 1 : 0;
+        mesh.material = nm;
+        rtN.scissor.set(q[0], RZ - q[1] - H2, W, H2);
+        rtN.scissorTest = true;
+        this.renderer.setRenderTarget(rtN);
+        this.renderer.render(sc2, cam2);
+      }
       bg.dispose();
     }
     this.renderer.setRenderTarget(null);
@@ -195,6 +236,36 @@ export class BakeService {
     this.renderer.readRenderTargetPixels(rt, 0, 0, RZ, RZ, px);
     rt.dispose();
     if (!matOverride) bm.dispose();
+    let normalTex: THREE.CanvasTexture | null = null;
+    if (rtN) {
+      const pn = new Uint8Array(RZ * RZ * 4);
+      this.renderer.readRenderTargetPixels(rtN, 0, 0, RZ, RZ, pn);
+      rtN.dispose();
+      nm!.dispose();
+      const cn = document.createElement('canvas');
+      cn.width = cn.height = size;
+      const cx = cn.getContext('2d')!;
+      const imn = cx.createImageData(size, size);
+      const dn = imn.data;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const o = ((size - 1 - y) * size + x) * 4;
+          let r = 0, g2 = 0, b = 0, n = 0;
+          for (let sy = 0; sy < ss; sy++) {
+            for (let sx = 0; sx < ss; sx++) {
+              const q = ((y * ss + sy) * RZ + x * ss + sx) * 4;
+              if (pn[q + 3]) { r += pn[q]; g2 += pn[q + 1]; b += pn[q + 2]; n++; }
+            }
+          }
+          /* texels outside every island: flat normal */
+          if (n) { dn[o] = r / n; dn[o + 1] = g2 / n; dn[o + 2] = b / n; } else { dn[o] = 128; dn[o + 1] = 128; dn[o + 2] = 255; }
+          dn[o + 3] = 255;
+        }
+      }
+      cx.putImageData(imn, 0, 0);
+      normalTex = new THREE.CanvasTexture(cn);
+      normalTex.anisotropy = 8;
+    }
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;
     const ctx = cv.getContext('2d')!;
@@ -220,10 +291,9 @@ export class BakeService {
     }
     ctx.putImageData(im, 0, 0);
     const t = new THREE.CanvasTexture(cv);
-    t.encoding = THREE.sRGBEncoding;
     t.anisotropy = 8;
-    this.bakeCache = { g: out, tex: t, islands: IS.length, pk, d };
-    return { t, islands: IS.length, used: Math.round((pk.h / RZ) * 100), px: Math.round(d / ss) };
+    this.bakeCache = { g: out, tex: t, normalTex, islands: IS.length, pk, d };
+    return { t, n: normalTex, islands: IS.length, used: Math.round((pk.h / RZ) * 100), px: Math.round(d / ss) };
   }
 
   /** leaf atlas: all leaf images in one texture (alpha-masked cards, one material) */
@@ -256,7 +326,6 @@ export class BakeService {
       g.restore();
     });
     const t = new THREE.CanvasTexture(cv);
-    t.encoding = THREE.sRGBEncoding;
     t.anisotropy = 8;
     const o = mkBucketExport();
     C.forEach((c, k) => {
@@ -294,24 +363,17 @@ export class GlbExportService {
     const G = this.built();
     const std = (map: THREE.Texture, x: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial =>
       new THREE.MeshStandardMaterial(Object.assign({ map, roughness: 1 } as THREE.MeshStandardMaterialParameters, x));
-    /* origin = centre of the footprint (x, z) at the lowest point (y), baked into the vertices */
-    const bb = new THREE.Box3();
-    for (const b of [G.A, G.B, G.D, G.F, ...G.C]) {
-      for (let i = 0; i < b.p.length; i += 3) bb.expandByPoint(new THREE.Vector3(b.p[i], b.p[i + 1], b.p[i + 2]));
-    }
-    const pv = bb.isEmpty() ? new THREE.Vector3() : new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
+    /* no pivot logic: the origin is the editor origin (on the ground); drawing the trunk there is up to the node graph */
     const add = (d: GeoBucket, name: string, m: THREE.Material): void => {
       if (!d.i.length) return;
-      const geo = this.geoOf(d, false);
-      geo.translate(-pv.x, -pv.y, -pv.z);
-      const mesh = new THREE.Mesh(geo, m);
+      const mesh = new THREE.Mesh(this.geoOf(d, false), m);
       mesh.name = name;
       g.add(mesh);
     };
     const info: string[] = [];
-    const r = this.bake.bakeWood(o.size);
-    add(this.bake.bakeCache!.g, 'wood', std(this.bake.bakeCache!.tex));
-    info.push(`wood ${o.size}×${o.size}, ${r.islands} UV islands, ${r.used}% used`);
+    const r = this.bake.bakeWood(o.size, undefined, o.normalDx);
+    add(this.bake.bakeCache!.g, 'wood', std(this.bake.bakeCache!.tex, r.n ? { normalMap: r.n } : {}));
+    info.push(`wood ${o.size}×${o.size}${r.n ? (o.normalDx ? ' + normal (DirectX)' : ' + normal (OpenGL)') : ''}, ${r.islands} UV islands, ${r.used}% used`);
     if (G.F.i.length) add(G.F, 'fruit', std(this.tex.f));
     const a = this.bake.leafAtlas(this.leafTextures(), G.C);
     add(a.g, 'leaves', std(a.t, { alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true }));

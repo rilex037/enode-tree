@@ -1,6 +1,7 @@
 import type { TexKey } from '@/types/tree';
+import manifest from '@/assets/textures/manifest.json';
 
-/** public/textures/manifest.json: which files are the default wood / leaf textures. */
+/** src/assets/textures/manifest.json: which files are the default wood / leaf textures. */
 export interface TextureManifest {
   wood?: Partial<Record<'b' | 'r' | 'c' | 'f', { color: string; normal?: string }>>;
   leaves?: Array<{ name: string; file: string }>;
@@ -11,11 +12,18 @@ export interface LoadedAssets {
   leaves: Array<{ name: string; img: HTMLImageElement }>;
 }
 
+/* The textures are part of the build (src/assets), not static files next to it: Vite emits them beside the JS with the same
+ * base URL, so they load wherever the app itself loads, also behind a proxy. No separate manifest request. */
+const FILES = import.meta.glob('@/assets/textures/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const urlOf = (file: string): string | undefined => Object.entries(FILES).find(([p]) => p.endsWith('/' + file))?.[1];
+
 const NORMAL_SLOT: Partial<Record<TexKey, TexKey>> = { b: 'bN', r: 'rN' };
 
 export const loadImage = (url: string): Promise<HTMLImageElement> =>
   new Promise((ok, no) => {
     const im = new Image();
+    /* absolute https base (production): pixels of another origin must be CORS-clean to be used as textures */
+    if (!url.startsWith('data:') && !url.startsWith('blob:')) im.crossOrigin = 'anonymous';
     im.onload = () => ok(im);
     im.onerror = () => no(new Error('image failed to load: ' + url.slice(0, 80)));
     im.src = url;
@@ -33,20 +41,14 @@ export const readImageFile = (f: File): Promise<{ img: HTMLImageElement; src: st
     fr.readAsDataURL(f);
   });
 
-/** Loads the default textures listed in `<base>manifest.json`. Anything missing or broken is skipped
- *  (the procedural default stays); null when there is no manifest at all. */
-export const loadDefaultAssets = async (base: string): Promise<LoadedAssets | null> => {
-  let m: TextureManifest;
-  try {
-    const res = await fetch(base + 'manifest.json');
-    if (!res.ok) return null;
-    m = (await res.json()) as TextureManifest;
-  } catch {
-    return null;
-  }
+/** Loads the default textures listed in the manifest. A missing or broken file is skipped (the procedural default stays). */
+export const loadDefaultAssets = async (): Promise<LoadedAssets> => {
+  const m = manifest as TextureManifest;
   const out: LoadedAssets = { wood: {}, leaves: [] };
   const soft = async (file: string): Promise<HTMLImageElement | null> => {
-    try { return await loadImage(base + file); } catch { return null; }
+    const u = urlOf(file);
+    if (!u) return null;
+    try { return await loadImage(u); } catch { return null; }
   };
   await Promise.all([
     ...Object.entries(m.wood || {}).map(async ([k, v]) => {
