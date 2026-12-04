@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFExporter } from '@/utils/gltf-exporter';
-import type { GeoBucket, UvIsland } from '@/services/geometry-service';
+import { coneUV, type GeoBucket, type UvIsland } from '@/services/geometry-service';
 import type { TreeSettings, LeafTextureDef, TexKey, ExportOptions } from '@/types/tree';
 import { WOOD_NORMAL } from '@/services/wood-shader';
 
@@ -150,21 +150,32 @@ export class BakeService {
         const g = o.g!, rad = o.rad!, nr = o.rings!.length;
         const rmin = Math.max(Math.min(...o.ru!), (o.w / 6.2832 / 40));
         const jlo = -Math.ceil((padM * rad) / (6.2832 * rmin)) - 1;
-        const jhi = rad + Math.ceil(((o.w + padM) * rad) / (6.2832 * rmin)) + 1;
+        /* cone unrolling: the sector is the same width at every row, padding only has to go a little past its edges */
+        const jhi = rad + Math.ceil(((o.cone ? padM : o.w + padM) * rad) / (6.2832 * rmin)) + 1;
         const C = jhi - jlo + 1;
+        /* pad rows continue the surface past the island: lp is extrapolated from the two end rings (so a flare keeps flaring and the
+           texture matches the neighbouring band at the border); a closed cap end just repeats */
+        const ext = nr >= 2;
+        const gap = (t: number, t2: number): number => Math.min(1, (padM * 1.2) / Math.max(Math.abs(o.rv![t] - o.rv![t2]), 1e-6));
         const rl = [
-          { t: 0, v: o.rv![0] - padM * 1.2, dy: -padM * 1.2 },
-          ...o.rings!.map((_, t) => ({ t, v: o.rv![t], dy: 0 })),
-          { t: nr - 1, v: o.rv![nr - 1] + padM * 1.2, dy: o.cap ? 0 : padM * 1.2 },
+          { t: 0, v: o.rv![0] - padM * 1.2, dy: -padM * 1.2, t2: 1, f: ext ? gap(0, 1) : 0, pad: ext },
+          ...o.rings!.map((_, t) => ({ t, v: o.rv![t], dy: 0, t2: t, f: 0, pad: false })),
+          { t: nr - 1, v: o.rv![nr - 1] + padM * 1.2, dy: o.cap ? 0 : padM * 1.2, t2: nr - 2, f: ext && !o.cap ? gap(nr - 1, nr - 2) : 0, pad: ext && !o.cap },
         ];
+        const cm = o.cone;
         for (const re of rl) {
           const base = o.rings![re.t], ru = o.ru![re.t];
+          /* ring radius for the cone mapping: real rows use their own, pad rows follow the cone */
+          const rEff = !cm || re.v === o.rv![re.t] ? ru : cm.kk * (cm.rho0 + cm.sg * (re.v - cm.rv0));
           for (let j = jlo; j <= jhi; j++) {
             const id = base + (((j % rad) + rad) % rad);
-            Vx(((j / rad) * 6.2832 * ru), re.v);
-            LP.push(g.lp[3 * id], g.lp[3 * id + 1] + re.dy, g.lp[3 * id + 2]);
+            const id2 = o.rings![re.t2] + (((j % rad) + rad) % rad);
+            const ang = (j / rad) * 6.2832;
+            if (cm) Vx(...coneUV(cm, re.v, rEff, ang)); else Vx(ang * ru, re.v);
+            const ex = (a: number[], k: number): number => (re.pad ? a[3 * id + k] + (a[3 * id + k] - a[3 * id2 + k]) * re.f : a[3 * id + k] + (k === 1 ? re.dy : 0));
+            LP.push(ex(g.lp, 0), ex(g.lp, 1), ex(g.lp, 2));
             LN.push(g.ln[3 * id], g.ln[3 * id + 1], g.ln[3 * id + 2]);
-            LP2.push(g.lp2[3 * id], g.lp2[3 * id + 1] + re.dy, g.lp2[3 * id + 2]);
+            LP2.push(ex(g.lp2, 0), ex(g.lp2, 1), ex(g.lp2, 2));
             LN2.push(g.ln2[3 * id], g.ln2[3 * id + 1], g.ln2[3 * id + 2]);
             B.push(g.b[3 * id], g.b[3 * id + 1], g.b[3 * id + 2]);
             AP.push(g.p[3 * id], g.p[3 * id + 1], g.p[3 * id + 2]);

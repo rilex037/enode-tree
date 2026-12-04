@@ -39,8 +39,37 @@ export interface GeoBucket {
 export const mkBucket = (): GeoBucket => ({ p: [], n: [], lp: [], ln: [], lp2: [], ln2: [], b: [], c: [], uv: [], lv: [], li: [], i: [] });
 
 /** One UV island of the current build: a tube band, a ribbon strip or a sawn cap. */
+/** A tube band that widens or narrows is unrolled like a cone (rows become arcs around the apex), not as straight rows:
+ *  straight rows shear the quads by up to ~5x on a trunk flare. rho = distance from the apex of ring at rv. */
+export interface ConeMap { sg: number; kk: number; rho0: number; rv0: number; ox: number; oy: number }
+
+export const coneUV = (c: ConeMap, rv: number, r: number, a: number): [number, number] => {
+  const rho = Math.max(c.rho0 + c.sg * (rv - c.rv0), 1e-4);
+  const th = ((a - Math.PI) * r) / rho;
+  return [rho * Math.sin(th) - c.ox, c.sg * rho * Math.cos(th) - c.oy];
+};
+
+/** cone unrolling for a band described by its rings (r = textured radius, v = distance along the surface), or null for near-cylinders */
+const coneFor = (specs: Array<{ r: number; v: number }>, rad: number): { cm: ConeMap; w: number; h: number } | null => {
+  const f = specs[0], l = specs[specs.length - 1];
+  const dv = l.v - f.v;
+  const kk = dv > 1e-6 ? (l.r - f.r) / dv : 0;
+  if (Math.abs(kk) < 0.04) return null;
+  const cm: ConeMap = { sg: Math.sign(kk), kk: Math.abs(kk), rho0: f.r / Math.abs(kk), rv0: f.v, ox: 0, oy: 0 };
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const sp of specs) {
+    for (let j = 0; j <= rad; j++) {
+      const [x, y] = coneUV(cm, sp.v, sp.r, (j / rad) * 6.2832);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  cm.ox = x0; cm.oy = y0;
+  return { cm, w: x1 - x0, h: y1 - y0 };
+};
+
 export interface UvIsland {
   type: 'tube' | 'rib' | 'cap';
+  cone?: ConeMap;
   w: number;
   h: number;
   g?: GeoBucket;
@@ -237,7 +266,7 @@ export class GeometryService {
         bands.push([a, b2]); a = b2;
       }
     }
-    const ring = (q: Row, ii: number, svA: number): void => {
+    const ring = (q: Row, ii: number, svA: number, cm: ConeMap | undefined): void => {
       const { p, s: sq, r, b, w2, N, B: Bn, T } = q;
       for (let j = 0; j <= rad; j++) {
         const a = (j / rad) * 6.2832, ca = Math.cos(a), sa = Math.sin(a);
@@ -270,24 +299,28 @@ export class GeometryService {
         }
         g.c.push(1, 1, 1);
         g.uv.push((j / rad) * Math.max(1, Math.round(6.283 * r * ts)), q.sv * ts);
-        g.lv.push(a * r, q.sv - svA); g.li.push(ii);
+        g.lv.push(...(cm ? coneUV(cm, q.sv - svA, r, a) : [a * r, q.sv - svA])); g.li.push(ii);
       }
     };
     bands.forEach(([a, b2], bk) => {
       const cap = bk === bands.length - 1 && !o.cut;
       const ii = this.islands.length, svA = rows[a].sv;
       const rm = Math.max(...rows.slice(a, b2 + 1).map((q) => q.r));
-      const isl: UvIsland = { type: 'tube', g, rad, w: 6.2832 * rm, h: rows[b2].sv - svA, cap, rings: [], ru: [], rv: [] };
+      const specs = rows.slice(a, b2 + 1).map((q) => ({ r: q.r, v: q.sv - svA }));
+      const qE = rows[n], rE = qE.r, svc = qE.sv - svA + rE * 0.8;
+      if (cap) specs.push({ r: rE, v: svc });
+      const cn = coneFor(specs, rad);
+      const cm = cn?.cm;
+      const isl: UvIsland = { type: 'tube', g, rad, w: cn ? cn.w : 6.2832 * rm, h: cn ? cn.h : specs[specs.length - 1].v, cap, rings: [], ru: [], rv: [], cone: cm };
       this.islands.push(isl);
       for (let i = a; i <= b2; i++) {
         isl.rings!.push(g.p.length / 3); isl.ru!.push(rows[i].r); isl.rv!.push(rows[i].sv - svA);
-        ring(rows[i], ii, svA);
+        ring(rows[i], ii, svA, cm);
       }
       if (cap) {
-        const q = rows[n], T = q.T, rE = q.r;
-        const svc = q.sv - svA + rE * 0.8;
+        const q = qE, T = q.T;
         const ys = q.s + rE * 0.8 + off * 3;
-        isl.rings!.push(g.p.length / 3); isl.ru!.push(rE); isl.rv!.push(svc); isl.h = svc;
+        isl.rings!.push(g.p.length / 3); isl.ru!.push(rE); isl.rv!.push(svc);
         for (let j = 0; j <= rad; j++) {
           const a2 = (j / rad) * 6.2832, ca = Math.cos(a2), sa = Math.sin(a2);
           g.p.push(q.p.x + T.x * rE * 0.8, q.p.y + T.y * rE * 0.8, q.p.z + T.z * rE * 0.8);
@@ -296,7 +329,7 @@ export class GeometryService {
           g.lp2.push(ca * rE + off, ys, sa * rE); g.ln2.push(ca, 0, sa);
           g.b.push(q.b, 0, 0); g.c.push(1, 1, 1);
           g.uv.push((j / rad) * Math.max(1, Math.round(6.283 * rE * ts)), (q.sv + rE * 0.8) * ts);
-          g.lv.push(a2 * rE, svc); g.li.push(ii);
+          g.lv.push(...(cm ? coneUV(cm, svc, rE, a2) : [a2 * rE, svc])); g.li.push(ii);
         }
       }
       for (let t = 0; t < isl.rings!.length - 1; t++) {

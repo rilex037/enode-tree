@@ -52,7 +52,7 @@ export class SceneService {
     this.camera.position.set(5, 3.5, 7.5);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 2, 0);
-    this.controls.enableDamping = true;
+    this.controls.enableDamping = false;
     this.grid = new THREE.GridHelper(14, 14, 0x3a3a42, 0x2a2a30);
     this.scene.add(this.grid);
     this.woodMat = this.mat(0, null);
